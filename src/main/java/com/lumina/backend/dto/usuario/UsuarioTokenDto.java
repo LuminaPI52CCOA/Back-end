@@ -5,6 +5,7 @@ public record UsuarioTokenDto(
         String nome,
         String email,
         String perfil,
+        boolean primeiroAcesso,
         String token
 ) {
 }

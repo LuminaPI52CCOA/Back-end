@@ -17,11 +17,14 @@ public class UsuarioMapper {
                 model.getIdUsuario(),
                 model.getNome(),
                 model.getCpf(),
+                mascararCpf(model.getCpf()),
                 model.getEmail(),
-                model.getSenha(),
                 model.getPerfil() != null ? model.getPerfil().getIdPerfil() : null,
+                model.getPerfil() != null ? model.getPerfil().getNome() : null,
                 model.getCro(),
-                model.getAtivo()
+                model.getAtivo(),
+                model.isPrimeiroAcesso(),
+                model.getDataDesativacao()
         );
     }
 
@@ -31,40 +34,62 @@ public class UsuarioMapper {
                 .toList();
     }
 
-    public static Usuario of(UsuarioRequest usuarioCriacaoDto) {
-        if (usuarioCriacaoDto == null) {
+    public static UsuarioAcessoResponse toAcessoDto(Usuario model, boolean emailEnviado, String avisoEmail) {
+        if (model == null) {
+            return null;
+        }
+
+        return new UsuarioAcessoResponse(
+                model.getIdUsuario(),
+                model.getNome(),
+                model.getCpf(),
+                mascararCpf(model.getCpf()),
+                model.getEmail(),
+                model.getPerfil() != null ? model.getPerfil().getIdPerfil() : null,
+                model.getPerfil() != null ? model.getPerfil().getNome() : null,
+                model.getCro(),
+                model.getAtivo(),
+                model.isPrimeiroAcesso(),
+                emailEnviado,
+                avisoEmail
+        );
+    }
+
+    public static Usuario of(UsuarioCadastroRequest request) {
+        if (request == null) {
             return null;
         }
 
         Usuario usuario = new Usuario();
-        usuario.setNome(usuarioCriacaoDto.nome());
-        usuario.setCpf(usuarioCriacaoDto.cpf());
-        usuario.setEmail(usuarioCriacaoDto.email());
-        usuario.setSenha(usuarioCriacaoDto.senha());
-        if (usuarioCriacaoDto.fkPerfil() != null) {
-            usuario.setPerfil(new Perfil(usuarioCriacaoDto.fkPerfil(), null));
+        usuario.setNome(request.nome() != null ? request.nome().trim() : null);
+        usuario.setCpf(request.cpf() != null ? request.cpf().replaceAll("\\D", "") : null);
+        usuario.setEmail(request.email() != null ? request.email().trim().toLowerCase(Locale.ROOT) : null);
+        if (request.fkPerfil() != null) {
+            usuario.setPerfil(new Perfil(request.fkPerfil(), null));
         }
-        usuario.setCro(usuarioCriacaoDto.cro());
-        usuario.setAtivo(usuarioCriacaoDto.ativo());
+        usuario.setCro(request.cro() != null ? request.cro().trim() : null);
+        usuario.setAtivo(true);
+        usuario.setPrimeiroAcesso(true);
         return usuario;
     }
 
     public static Usuario of(UsuarioLoginDto usuarioLoginDto) {
+        if (usuarioLoginDto == null) {
+            return null;
+        }
         Usuario usuario = new Usuario();
-        usuario.setEmail(usuarioLoginDto.email());
+        usuario.setEmail(usuarioLoginDto.email() != null ? usuarioLoginDto.email().trim().toLowerCase(Locale.ROOT) : null);
         usuario.setSenha(usuarioLoginDto.senha());
         return usuario;
     }
 
     public static UsuarioTokenDto of(Usuario usuario, String token) {
-        String perfil = (usuario.getPerfil() != null && usuario.getPerfil().getNome() != null)
-                ? usuario.getPerfil().getNome().trim().toUpperCase(Locale.ROOT)
-                : null;
         return new UsuarioTokenDto(
                 usuario.getIdUsuario(),
                 usuario.getNome(),
                 usuario.getEmail(),
-                perfil,
+                normalizarNomePerfil(usuario),
+                usuario.isPrimeiroAcesso(),
                 token
         );
     }
@@ -81,7 +106,18 @@ public class UsuarioMapper {
                 tokenDto.userId(),
                 tokenDto.nome(),
                 tokenDto.email(),
-                tokenDto.perfil()
+                tokenDto.perfil(),
+                tokenDto.primeiroAcesso()
+        );
+    }
+
+    public static UsuarioSessaoDto toSessaoDto(Usuario usuario) {
+        return new UsuarioSessaoDto(
+                usuario.getIdUsuario(),
+                usuario.getNome(),
+                usuario.getEmail(),
+                normalizarNomePerfil(usuario),
+                usuario.isPrimeiroAcesso()
         );
     }
 
@@ -91,5 +127,23 @@ public class UsuarioMapper {
                 usuario.getNome(),
                 usuario.getEmail()
         );
+    }
+
+    public static String mascararCpf(String cpf) {
+        if (cpf == null || cpf.isBlank()) {
+            return null;
+        }
+        String digitos = cpf.replaceAll("\\D", "");
+        if (digitos.length() != 11) {
+            return "***";
+        }
+        return "***." + digitos.substring(3, 6) + "." + digitos.substring(6, 9) + "-**";
+    }
+
+    private static String normalizarNomePerfil(Usuario usuario) {
+        if (usuario.getPerfil() != null && usuario.getPerfil().getNome() != null) {
+            return usuario.getPerfil().getNome().trim().toUpperCase(Locale.ROOT);
+        }
+        return null;
     }
 }

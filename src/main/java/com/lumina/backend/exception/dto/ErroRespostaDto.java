@@ -20,17 +20,23 @@ public record ErroRespostaDto(
         @Schema(description = "URI da requisicao que gerou o erro", example = "/clientes")
         String caminho,
         @Schema(description = "Lista detalhada de erros de validacao por campo")
-        Map<String, String> campos
+        Map<String, String> campos,
+        @Schema(description = "Codigo de erro de negocio para tratamento no cliente", example = "PRIMEIRO_ACESSO_PENDENTE")
+        String codigo
 ) {
     public ErroRespostaDto() {
-        this(LocalDateTime.now(), null, null, null, null, null);
+        this(LocalDateTime.now(), null, null, null, null, null, null);
     }
 
     public ErroRespostaDto(Integer status, String erro, String mensagem, String caminho) {
-        this(LocalDateTime.now(), status, erro, mensagem, caminho, null);
+        this(LocalDateTime.now(), status, erro, mensagem, caminho, null, null);
+    }
+
+    public ErroRespostaDto(Integer status, String erro, String mensagem, String caminho, String codigo) {
+        this(LocalDateTime.now(), status, erro, mensagem, caminho, null, codigo);
     }
 
     public ErroRespostaDto(Integer status, String erro, String mensagem, String caminho, Map<String, String> campos) {
-        this(LocalDateTime.now(), status, erro, mensagem, caminho, campos);
+        this(LocalDateTime.now(), status, erro, mensagem, caminho, campos, null);
     }
 }

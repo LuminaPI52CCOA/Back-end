@@ -140,6 +140,7 @@ public class DatabaseSeeder implements CommandLineRunner {
                 u.setCpf(s.cpf());
                 u.setCro(s.cro());
                 u.setAtivo(s.ativo());
+                u.setPrimeiroAcesso(false);
                 usuarioRepository.save(u);
                 inseridos++;
             }

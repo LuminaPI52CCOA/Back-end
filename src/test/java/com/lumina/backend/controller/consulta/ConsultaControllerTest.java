@@ -112,7 +112,7 @@ class ConsultaControllerTest {
 
             Assertions.assertEquals(200, response.getStatusCode().value());
             Assertions.assertEquals(2, response.getBody().size());
-            Assertions.assertNull(response.getBody().get(0).usuario().senha());
+            Assertions.assertNotNull(response.getBody().get(0).usuario());
         }
 
         @Test

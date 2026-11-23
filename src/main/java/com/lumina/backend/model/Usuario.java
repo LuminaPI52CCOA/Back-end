@@ -9,6 +9,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
@@ -24,14 +25,45 @@ public class Usuario implements UserDetails {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long idUsuario;
     private String nome;
+
+    @Column(unique = true)
     private String cpf;
+
+    @Column(unique = true)
     private String email;
+
     private String senha;
+
     @ManyToOne
     @JoinColumn(name = "fk_perfil")
     private Perfil perfil;
+
     private String cro;
     private Boolean ativo;
+
+    @Column(name = "primeiro_acesso", nullable = false)
+    private Boolean primeiroAcesso = false;
+
+    @Column(name = "senha_temporaria_expira_em")
+    private LocalDateTime senhaTemporariaExpiraEm;
+
+    @Column(name = "data_desativacao")
+    private LocalDateTime dataDesativacao;
+
+    public Usuario(Long idUsuario, String nome, String cpf, String email, String senha,
+                   Perfil perfil, String cro, Boolean ativo) {
+        this(idUsuario, nome, cpf, email, senha, perfil, cro, ativo, false, null, null);
+    }
+
+    @PrePersist
+    public void prePersist() {
+        if (this.ativo == null) {
+            this.ativo = true;
+        }
+        if (this.primeiroAcesso == null) {
+            this.primeiroAcesso = false;
+        }
+    }
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
@@ -48,7 +80,23 @@ public class Usuario implements UserDetails {
         return this.email;
     }
 
+    @Override
+    public boolean isEnabled() {
+        return estaAtivo();
+    }
+
     public boolean estaAtivo() {
         return Boolean.TRUE.equals(this.ativo);
+    }
+
+    public boolean isPrimeiroAcesso() {
+        return Boolean.TRUE.equals(this.primeiroAcesso);
+    }
+
+    public boolean isSenhaTemporariaExpirada(LocalDateTime agora) {
+        return isPrimeiroAcesso()
+                && this.senhaTemporariaExpiraEm != null
+                && agora != null
+                && !agora.isBefore(this.senhaTemporariaExpiraEm);
     }
 }
