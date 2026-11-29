@@ -1,25 +1,26 @@
 package com.lumina.backend.service.consulta;
 
-import com.lumina.backend.domain.cliente.Cliente;
-import com.lumina.backend.domain.cliente.ClienteCommand;
-import com.lumina.backend.domain.cliente.ClienteId;
-import com.lumina.backend.domain.cliente.ClienteRepositoryPort;
 import com.lumina.backend.dto.cliente.ClienteRequest;
 import com.lumina.backend.dto.usuario.UsuarioRequest;
-import com.lumina.backend.exception.EntidadeNaoEncontrada;
+import com.lumina.backend.exception.EntidadeNaoEncontradaException;
+import com.lumina.backend.model.Cliente;
 import com.lumina.backend.model.Perfil;
 import com.lumina.backend.model.Usuario;
 import com.lumina.backend.repository.AnamneseRepository;
+import com.lumina.backend.repository.ClienteRepository;
 import com.lumina.backend.repository.EstadoCivilRepository;
 import com.lumina.backend.repository.UsuarioRepository;
-import com.lumina.backend.service.Usuario.UsuarioService;
+import com.lumina.backend.security.GerenciadorTokenJwt;
 import com.lumina.backend.service.cliente.ClienteService;
+import com.lumina.backend.service.usuario.UsuarioService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDate;
 import java.util.Optional;
@@ -43,20 +44,28 @@ class AgendaCacheInvalidacaoCadastroTest {
     @Mock
     private UsuarioRepository usuarioRepository;
     @Mock
-    private ClienteRepositoryPort clienteRepositoryPort;
+    private AuthenticationManager authenticationManager;
+    @Mock
+    private GerenciadorTokenJwt gerenciadorTokenJwt;
+    @Mock
+    private PasswordEncoder passwordEncoder;
+    @Mock
+    private ClienteRepository clienteRepository;
     @Mock
     private AnamneseRepository anamneseRepository;
     @Mock
     private EstadoCivilRepository estadoCivilRepository;
 
     private UsuarioService usuarioService() {
-        UsuarioService service = new UsuarioService(null, null, null, usuarioRepository, null);
+        UsuarioService service = new UsuarioService(
+                usuarioRepository, authenticationManager, gerenciadorTokenJwt, passwordEncoder);
         service.setAgendaCache(agendaCache);
         return service;
     }
 
     private static Usuario dentista() {
-        return new Usuario(2L, "Dra. Ana", "98765432100", "ana@lumina.com", "hash", new Perfil(2, "Dentista"), "SP-1", true);
+        return new Usuario(2L, "Dra. Ana", "98765432100", "ana@lumina.com", "hash",
+                new Perfil(2, "Dentista"), "SP-1", true);
     }
 
     @Test
@@ -64,8 +73,9 @@ class AgendaCacheInvalidacaoCadastroTest {
     void atualizarUsuarioInvalida() {
         when(usuarioRepository.findById(2L)).thenReturn(Optional.of(dentista()));
         when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
-        UsuarioRequest request = new UsuarioRequest();
-        request.setNome("Dra. Ana Maria");
+        UsuarioRequest request = UsuarioRequest.builder()
+                .nome("Dra. Ana Maria")
+                .build();
 
         usuarioService().atualizar(request, 2L);
 
@@ -90,39 +100,40 @@ class AgendaCacheInvalidacaoCadastroTest {
     void usuarioInexistenteNaoInvalida() {
         when(usuarioRepository.findById(9L)).thenReturn(Optional.empty());
 
-        assertThrows(EntidadeNaoEncontrada.class, () -> usuarioService().deletar(false, 9L));
+        assertThrows(EntidadeNaoEncontradaException.class, () -> usuarioService().deletar(false, 9L));
         verifyNoInteractions(agendaCache);
     }
 
     @Test
     @DisplayName("Atualizar paciente invalida a agenda inteira depois de salvar")
     void atualizarPacienteInvalida() {
-        Cliente existente = Cliente.reconstruir(ClienteId.of(1L), new ClienteCommand(
-                "Carlos Silva", "111.111.111-11", "RG-123", LocalDate.of(1998, 5, 21), "SP", "Brasileira",
-                'M', "01010-000", "Rua Flores", "carlos@email.com", "(11) 98765-4321", 1, null, null, null));
-        when(clienteRepositoryPort.buscarPorId(ClienteId.of(1L))).thenReturn(Optional.of(existente));
-        when(clienteRepositoryPort.salvar(any(Cliente.class))).thenAnswer(inv -> inv.getArgument(0));
-        ClienteService service = new ClienteService(clienteRepositoryPort, anamneseRepository, estadoCivilRepository);
+        Cliente existente = new Cliente();
+        existente.setIdCliente(1L);
+        existente.setNome("Carlos Silva");
+        when(clienteRepository.findById(1L)).thenReturn(Optional.of(existente));
+        when(clienteRepository.save(any(Cliente.class))).thenAnswer(inv -> inv.getArgument(0));
+        ClienteService service = new ClienteService(clienteRepository, anamneseRepository, estadoCivilRepository);
         service.setAgendaCache(agendaCache);
 
-        ClienteRequest request = new ClienteRequest();
-        request.setNome("Carlos Souza");
-        request.setCpf("111.111.111-11");
-        request.setRg("RG-123");
-        request.setDataNascimento(LocalDate.of(1998, 5, 21));
-        request.setNaturalidade("SP");
-        request.setNacionalidade("Brasileira");
-        request.setSexo('M');
-        request.setCep("01010-000");
-        request.setEnderecoResidencial("Rua Flores");
-        request.setEmail("carlos@email.com");
-        request.setNumeroCelular("(11) 91234-5678");
-        request.setFkEstadoCivil(1);
+        ClienteRequest request = ClienteRequest.builder()
+                .nome("Carlos Souza")
+                .cpf("111.111.111-11")
+                .rg("RG-123")
+                .dataNascimento(LocalDate.of(1998, 5, 21))
+                .naturalidade("SP")
+                .nacionalidade("Brasileira")
+                .sexo('M')
+                .cep("01010-000")
+                .enderecoResidencial("Rua Flores")
+                .email("carlos@email.com")
+                .numeroCelular("(11) 91234-5678")
+                .fkEstadoCivil(1)
+                .build();
 
         service.atualizar(request, 1L);
 
-        InOrder ordem = inOrder(clienteRepositoryPort, agendaCache);
-        ordem.verify(clienteRepositoryPort).salvar(any(Cliente.class));
+        InOrder ordem = inOrder(clienteRepository, agendaCache);
+        ordem.verify(clienteRepository).save(any(Cliente.class));
         ordem.verify(agendaCache).invalidarTudo();
     }
 }

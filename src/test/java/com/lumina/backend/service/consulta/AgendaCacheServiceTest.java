@@ -73,19 +73,17 @@ class AgendaCacheServiceTest {
     }
 
     private static ConsultaResponse consulta(Long id, Long idDentista, LocalDate data, int hora) {
-        ClienteResponse cliente = new ClienteResponse();
-        cliente.setIdCliente(7L);
-        cliente.setNome("Carlos Silva");
-        cliente.setDataNascimento(LocalDate.of(1990, 5, 20));
-        UsuarioResponse dentista = new UsuarioResponse();
-        dentista.setIdUsuario(idDentista);
-        dentista.setNome("Dra. Ana");
-        ConsultaResponse c = new ConsultaResponse(id, cliente, dentista, data, LocalTime.of(hora, 0), LocalTime.of(hora, 30));
-        c.setStatus("AGENDADA");
-        c.setDuracaoMinutos(30);
-        c.setDentes(List.of(16, 26));
-        c.setPularOdontograma(false);
-        return c;
+        ClienteResponse cliente = new ClienteResponse(
+                7L, "Carlos Silva", null, null, LocalDate.of(1990, 5, 20),
+                null, null, null, null, null, null, null, null, null, null, null
+        );
+        UsuarioResponse dentista = new UsuarioResponse(
+                idDentista, "Dra. Ana", null, null, null, null, null, null
+        );
+        return new ConsultaResponse(
+                id, cliente, dentista, data, LocalTime.of(hora, 0), LocalTime.of(hora, 30),
+                30, "AGENDADA", null, null, List.of(16, 26), null, false
+        );
     }
 
     private static Supplier<List<ConsultaResponse>> contando(AtomicInteger chamadas, List<ConsultaResponse> retorno) {
@@ -126,7 +124,7 @@ class AgendaCacheServiceTest {
         List<ConsultaResponse> resultado = cache.obterPeriodo(SEGUNDA, TERCA, null, contando(idasAoBanco, List.of()));
 
         assertEquals(0, idasAoBanco.get());
-        assertEquals(List.of(1L, 2L), resultado.stream().map(ConsultaResponse::getId).toList());
+        assertEquals(List.of(1L, 2L), resultado.stream().map(ConsultaResponse::id).toList());
         ConsultaResponse lida = resultado.get(0);
         // O conteudo que volta do cache tem de ser identico ao que a API devolveria do banco.
         assertEquals(json.writeValueAsString(original), json.writeValueAsString(lida));
@@ -141,7 +139,7 @@ class AgendaCacheServiceTest {
 
         List<ConsultaResponse> resultado = cache.obterPeriodo(SEGUNDA, SEGUNDA, 3L, List::of);
 
-        assertEquals(List.of(2L), resultado.stream().map(ConsultaResponse::getId).toList());
+        assertEquals(List.of(2L), resultado.stream().map(ConsultaResponse::id).toList());
     }
 
     @Test

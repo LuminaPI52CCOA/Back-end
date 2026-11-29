@@ -7,7 +7,6 @@ import com.lumina.backend.model.Cliente;
 import com.lumina.backend.model.Consulta;
 import com.lumina.backend.model.Perfil;
 import com.lumina.backend.model.Usuario;
-import com.lumina.backend.repository.ClienteConvenioRepository;
 import com.lumina.backend.repository.ClienteRepository;
 import com.lumina.backend.repository.ConsultaRepository;
 import com.lumina.backend.repository.DenteRepository;
@@ -63,18 +62,16 @@ class ConsultaServiceAgendaCacheTest {
     @Mock
     private NotificacaoWhatsappRepository notificacaoWhatsappRepository;
     @Mock
-    private ClienteConvenioRepository clienteConvenioRepository;
-    @Mock
     private AgendaCacheService agendaCache;
 
     private ConsultaService consultaService;
 
     @BeforeEach
     void criarServico() {
-        RegrasAgendamento regras = new RegrasAgendamento(RELOGIO, LocalTime.of(8, 0), LocalTime.of(18, 0));
+        RegrasAgendamento regras = RegrasAgendamento.comJornada(RELOGIO, LocalTime.of(8, 0), LocalTime.of(18, 0));
         consultaService = new ConsultaService(consultaRepository, usuarioRepository, clienteRepository,
                 especialidadeRepository, denteRepository, notificacaoWhatsappRepository,
-                clienteConvenioRepository, regras, agendaCache);
+                regras, agendaCache);
         lenient().when(consultaRepository.save(any(Consulta.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -110,7 +107,7 @@ class ConsultaServiceAgendaCacheTest {
         List<ConsultaResponse> agenda = consultaService.listarAgenda(2L, HOJE, AMANHA);
 
         assertEquals(1, agenda.size());
-        assertEquals(1L, agenda.get(0).getId());
+        assertEquals(1L, agenda.get(0).id());
         verify(consultaRepository, never()).buscarPorPeriodo(eq(2L), any(), any());
     }
 
@@ -143,10 +140,8 @@ class ConsultaServiceAgendaCacheTest {
         when(consultaRepository.buscarIntervalosOcupados(2L, novoDia, 5L)).thenReturn(List.of());
         when(notificacaoWhatsappRepository.findByConsultaIdConsulta(5L)).thenReturn(Optional.empty());
 
-        ReagendamentoRequest request = new ReagendamentoRequest();
-        request.setData(novoDia);
-        request.setHorarioInicio(LocalTime.of(9, 0));
-        request.setHorarioFim(LocalTime.of(9, 30));
+        ReagendamentoRequest request = new ReagendamentoRequest(
+                novoDia, LocalTime.of(9, 0), LocalTime.of(9, 30), null);
         consultaService.reagendar(5L, request);
 
         verify(agendaCache).invalidar(AMANHA, novoDia);

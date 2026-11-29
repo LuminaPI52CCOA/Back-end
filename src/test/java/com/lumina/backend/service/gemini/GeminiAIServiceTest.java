@@ -8,8 +8,11 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -29,7 +32,12 @@ class GeminiAIServiceTest {
     @InjectMocks
     private GeminiAIService geminiAIService;
 
-    private RestClient.RequestBodySpec stubRestClient(String responseBody) {
+    private record RestClientStub(
+            RestClient.RequestBodyUriSpec uriSpec,
+            RestClient.RequestBodySpec bodySpec,
+            RestClient.ResponseSpec responseSpec) {}
+
+    private RestClientStub criarRestClientStub() {
         ReflectionTestUtils.setField(geminiAIService, "apiKey", "test-key");
 
         RestClient.RequestBodyUriSpec uriSpec = mock(RestClient.RequestBodyUriSpec.class);
@@ -41,9 +49,14 @@ class GeminiAIServiceTest {
         when(bodySpec.header("x-goog-api-key", "test-key")).thenReturn(bodySpec);
         when(bodySpec.body(any(Map.class))).thenReturn(bodySpec);
         when(bodySpec.retrieve()).thenReturn(responseSpec);
-        when(responseSpec.body(String.class)).thenReturn(responseBody);
 
-        return bodySpec;
+        return new RestClientStub(uriSpec, bodySpec, responseSpec);
+    }
+
+    private RestClient.RequestBodySpec stubRestClient(String responseBody) {
+        RestClientStub stub = criarRestClientStub();
+        when(stub.responseSpec().body(String.class)).thenReturn(responseBody);
+        return stub.bodySpec();
     }
 
     @Test
@@ -114,6 +127,34 @@ class GeminiAIServiceTest {
         assertNotNull(resultado);
         assertTrue(resultado.has("ficha_anamnese"));
         assertTrue(resultado.get("ficha_anamnese").get("declaracao_veracidade").asBoolean());
+    }
+
+    @Test
+    @DisplayName("Deve fazer fallback para o próximo modelo quando o primeiro falhar com erro HTTP")
+    void deveFazerFallbackParaProximoModelo() {
+        RestClientStub stub = criarRestClientStub();
+        when(stub.responseSpec().body(String.class))
+                .thenThrow(HttpServerErrorException.create(HttpStatus.SERVICE_UNAVAILABLE, "Busy", null, null, null))
+                .thenReturn("{\"fallback\":true}");
+
+        String resposta = geminiAIService.transformarEmJson("texto ocr");
+
+        assertEquals("{\"fallback\":true}", resposta);
+        verify(stub.uriSpec()).uri("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent");
+        verify(stub.uriSpec()).uri("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent");
+    }
+
+    @Test
+    @DisplayName("Deve lançar ResponseStatusException 503 quando todos os modelos falharem")
+    void deveLancar503QuandoTodosModelosFalharem() {
+        RestClientStub stub = criarRestClientStub();
+        when(stub.responseSpec().body(String.class))
+                .thenThrow(HttpServerErrorException.create(HttpStatus.SERVICE_UNAVAILABLE, "Busy", null, null, null));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> geminiAIService.transformarEmJson("texto ocr"));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.getStatusCode());
     }
 
     @Test

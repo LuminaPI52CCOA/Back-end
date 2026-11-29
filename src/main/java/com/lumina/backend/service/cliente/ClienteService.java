@@ -14,6 +14,8 @@ import com.lumina.backend.model.EstadoCivil;
 import com.lumina.backend.repository.AnamneseRepository;
 import com.lumina.backend.repository.ClienteRepository;
 import com.lumina.backend.repository.EstadoCivilRepository;
+import com.lumina.backend.service.consulta.AgendaCacheService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -31,6 +33,13 @@ public class ClienteService {
     private final ClienteRepository clienteRepository;
     private final AnamneseRepository anamneseRepository;
     private final EstadoCivilRepository estadoCivilRepository;
+    private AgendaCacheService agendaCache = AgendaCacheService.desativado();
+
+    /** Cache da agenda: cada consulta cacheada leva junto os dados do paciente. */
+    @Autowired
+    public void setAgendaCache(AgendaCacheService agendaCache) {
+        this.agendaCache = agendaCache;
+    }
 
     public ClienteService(ClienteRepository clienteRepository,
                           AnamneseRepository anamneseRepository,
@@ -111,7 +120,9 @@ public class ClienteService {
         Cliente clienteExistente = buscarPorId(id);
         ClienteMapper.aplicarDados(clienteExistente, request);
         preencherRelacoes(clienteExistente, request);
-        return clienteRepository.save(clienteExistente);
+        Cliente salvo = clienteRepository.save(clienteExistente);
+        agendaCache.invalidarTudo();
+        return salvo;
     }
 
     public List<Anamnese> listarAnamnese(Integer id) {

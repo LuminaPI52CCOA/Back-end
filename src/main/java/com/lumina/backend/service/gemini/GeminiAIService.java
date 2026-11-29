@@ -6,8 +6,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,8 +24,12 @@ import java.util.Map;
 @Service
 public class GeminiAIService {
 
-    private static final String GEMINI_GENERATE_URL =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+    private static final List<String> MODELOS_CANDIDATOS = List.of(
+            "gemini-2.5-flash",
+            "gemini-3.5-flash"
+    );
+    private static final String GEMINI_BASE_URL =
+            "https://generativelanguage.googleapis.com/v1beta/models/";
     private static final String PROMPT_ANAMNESE_OCR = "prompts/anamnese_ocr.txt";
     private static final String PROMPT_ANAMNESE_VISION = "prompts/anamnese_vision.txt";
     private static final String OCR_PLACEHOLDER = "{{OCR_TEXT}}";
@@ -52,7 +59,7 @@ public class GeminiAIService {
     }
 
     public String transformarImagemEmJson(byte[] bytes, String mimeType) {
-        log.trace("Usando Gemini Vision (gemini-2.5-flash) para extrair JSON diretamente da imagem/PDF da anamnese");
+        log.trace("Usando Gemini Vision para extrair JSON diretamente da imagem/PDF da anamnese");
 
         String base64Data = Base64.getEncoder().encodeToString(bytes);
 
@@ -100,13 +107,38 @@ public class GeminiAIService {
 
     private String executarGeracaoConteudo(List<Map<String, Object>> parts) {
         Map<String, Object> body = Map.of("contents", List.of(Map.of("parts", parts)));
+        HttpStatusCodeException ultimaExcecaoHttp = null;
 
-        return restClient.post()
-                .uri(GEMINI_GENERATE_URL)
-                .header("x-goog-api-key", apiKey)
-                .body(body)
-                .retrieve()
-                .body(String.class);
+        for (String modelo : MODELOS_CANDIDATOS) {
+            String uri = GEMINI_BASE_URL + modelo + ":generateContent";
+            try {
+                log.info("Processando IA da anamnese com modelo [{}]", modelo);
+                return restClient.post()
+                        .uri(uri)
+                        .header("x-goog-api-key", apiKey)
+                        .body(body)
+                        .retrieve()
+                        .body(String.class);
+            } catch (HttpStatusCodeException ex) {
+                ultimaExcecaoHttp = ex;
+                log.warn("Modelo [{}] retornou status HTTP {}: {}. Tentando próximo modelo...",
+                        modelo, ex.getStatusCode(), ex.getMessage());
+            } catch (Exception ex) {
+                log.warn("Falha inesperada no modelo [{}]: {}. Tentando próximo modelo...", modelo, ex.getMessage());
+            }
+        }
+
+        if (ultimaExcecaoHttp != null) {
+            log.error("Todos os modelos Gemini falharam. Último erro: {}", ultimaExcecaoHttp.getResponseBodyAsString());
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "O serviço de IA está temporariamente sobrecarregado. Por favor, tente novamente em instantes."
+            );
+        }
+        throw new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Não foi possível obter resposta dos modelos de IA. Tente novamente mais tarde."
+        );
     }
 
     private static String carregarPrompt(String caminho) {

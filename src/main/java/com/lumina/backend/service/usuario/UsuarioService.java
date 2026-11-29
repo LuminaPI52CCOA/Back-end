@@ -8,6 +8,8 @@ import com.lumina.backend.model.Perfil;
 import com.lumina.backend.model.Usuario;
 import com.lumina.backend.repository.UsuarioRepository;
 import com.lumina.backend.security.GerenciadorTokenJwt;
+import com.lumina.backend.service.consulta.AgendaCacheService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -30,6 +32,13 @@ public class UsuarioService {
     private final AuthenticationManager authenticationManager;
     private final GerenciadorTokenJwt gerenciadorTokenJwt;
     private final PasswordEncoder passwordEncoder;
+    private AgendaCacheService agendaCache = AgendaCacheService.desativado();
+
+    /** Cache da agenda: cada consulta cacheada leva junto os dados do dentista. */
+    @Autowired
+    public void setAgendaCache(AgendaCacheService agendaCache) {
+        this.agendaCache = agendaCache;
+    }
 
     public UsuarioService(UsuarioRepository usuarioRepository,
                           AuthenticationManager authenticationManager,
@@ -88,6 +97,7 @@ public class UsuarioService {
     public void deletar(Boolean ativo, Long id) {
         buscarExistente(id);
         usuarioRepository.logicalDelete(ativo, id);
+        agendaCache.invalidarTudo();
     }
 
     public Usuario atualizar(UsuarioRequest request, Long id) {
@@ -103,7 +113,9 @@ public class UsuarioService {
         existente.setCro(valorOuAtual(request.cro(), existente.getCro()));
         existente.setAtivo(valorOuAtual(request.ativo(), existente.getAtivo()));
 
-        return usuarioRepository.save(existente);
+        Usuario salvo = usuarioRepository.save(existente);
+        agendaCache.invalidarTudo();
+        return salvo;
     }
 
     private Usuario buscarExistente(Long id) {

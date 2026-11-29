@@ -110,7 +110,7 @@ class AlexaControllerTest {
             recepcionista.setIdUsuario(4L);
             recepcionista.setEmail("recepcao@lumina.com");
 
-            when(usuarioRepository.findByEmail("recepcao@lumina.com")).thenReturn(Optional.of(recepcionista));
+            when(usuarioLogadoService.buscarPorEmail("recepcao@lumina.com")).thenReturn(Optional.of(recepcionista));
             when(alexaService.gerarPin(10L)).thenReturn(new AlexaGerarPinResponse("112233", 10, "Instruções"));
 
             ResponseEntity<AlexaGerarPinResponse> response = alexaController.gerarPin(10L);
@@ -214,14 +214,14 @@ class AlexaControllerTest {
                     "Dra. Beatriz"
             );
 
-            when(usuarioRepository.findByEmail("recepcao@lumina.com")).thenReturn(Optional.of(recepcionista));
+            when(usuarioLogadoService.buscarPorEmail("recepcao@lumina.com")).thenReturn(Optional.of(recepcionista));
             when(alexaService.obterStatus(12L)).thenReturn(statusResponse);
 
             ResponseEntity<AlexaStatusResponse> response = alexaController.obterStatus(12L);
 
             assertNotNull(response);
             assertEquals(200, response.getStatusCode().value());
-            assertFalse(response.getBody().getConectado());
+            assertFalse(response.getBody().conectado());
             verify(alexaService).obterStatus(12L);
         }
 
@@ -292,7 +292,7 @@ class AlexaControllerTest {
             recepcionista.setIdUsuario(4L);
             recepcionista.setEmail("recepcao@lumina.com");
 
-            when(usuarioRepository.findByEmail("recepcao@lumina.com")).thenReturn(Optional.of(recepcionista));
+            when(usuarioLogadoService.buscarPorEmail("recepcao@lumina.com")).thenReturn(Optional.of(recepcionista));
             when(alexaService.desconectar(15L)).thenReturn("amzn1.ask.account.ANOTHER");
 
             ResponseEntity<Void> response = alexaController.desconectar(15L);
