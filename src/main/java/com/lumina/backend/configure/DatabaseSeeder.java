@@ -1,158 +1,116 @@
 package com.lumina.backend.configure;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lumina.backend.model.Cliente;
 import com.lumina.backend.model.ClienteConvenio;
 import com.lumina.backend.model.Consulta;
 import com.lumina.backend.model.Convenio;
-import com.lumina.backend.model.Dente;
 import com.lumina.backend.model.Especialidade;
-import com.lumina.backend.model.EstadoCivil;
 import com.lumina.backend.model.Perfil;
 import com.lumina.backend.model.Usuario;
 import com.lumina.backend.repository.ClienteConvenioRepository;
 import com.lumina.backend.repository.ClienteRepository;
 import com.lumina.backend.repository.ConsultaRepository;
 import com.lumina.backend.repository.ConvenioRepository;
-import com.lumina.backend.repository.DenteRepository;
 import com.lumina.backend.repository.EspecialidadeRepository;
-import com.lumina.backend.repository.EstadoCivilRepository;
-import com.lumina.backend.repository.PerfilRespository;
+import com.lumina.backend.repository.PerfilRepository;
 import com.lumina.backend.repository.UsuarioRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Carga de dados de demonstração (usuários, pacientes e histórico de consultas).
+ * Desabilitada automaticamente no perfil {@code prod} e controlável via {@code lumina.seed.demo.enabled}.
+ */
 @Slf4j
 @Component
+@Order(2)
+@Profile("!prod")
+@ConditionalOnProperty(name = "lumina.seed.demo.enabled", havingValue = "true", matchIfMissing = true)
 public class DatabaseSeeder implements CommandLineRunner {
 
     private static final String SENHA_PADRAO_HASH = "$2a$10$0/TKTGxdREbWaWjWYhwf6e9P1fPOAMMNqEnZgOG95jnSkHSfkkIrC";
+    private static final String CLIENTES_DEMO_RESOURCE = "seed/clientes-demo.json";
 
-    private final PerfilRespository perfilRepository;
-    private final EstadoCivilRepository estadoCivilRepository;
+    private static final LocalTime[] HORARIOS_INICIO = {
+            LocalTime.of(8, 0),
+            LocalTime.of(9, 0),
+            LocalTime.of(10, 0),
+            LocalTime.of(11, 0),
+            LocalTime.of(13, 30),
+            LocalTime.of(14, 30),
+            LocalTime.of(15, 30),
+            LocalTime.of(16, 30)
+    };
+
+    private static final String[] OBSERVACOES_PADRAO = {
+            "Avaliação clínica e profilaxia periódica",
+            "Acompanhamento ortodôntico mensal",
+            "Restauração em resina composta",
+            "Retorno pós-procedimento endodôntico",
+            "Raspagem periodontal e orientação de higiene",
+            "Clareamento dental supervisionado"
+    };
+
+    private final PerfilRepository perfilRepository;
     private final ConvenioRepository convenioRepository;
     private final UsuarioRepository usuarioRepository;
     private final ClienteRepository clienteRepository;
     private final ClienteConvenioRepository clienteConvenioRepository;
     private final EspecialidadeRepository especialidadeRepository;
-    private final DenteRepository denteRepository;
     private final ConsultaRepository consultaRepository;
+    private final ObjectMapper objectMapper;
 
-    public DatabaseSeeder(PerfilRespository perfilRepository,
-                          EstadoCivilRepository estadoCivilRepository,
+    public DatabaseSeeder(PerfilRepository perfilRepository,
                           ConvenioRepository convenioRepository,
                           UsuarioRepository usuarioRepository,
                           ClienteRepository clienteRepository,
                           ClienteConvenioRepository clienteConvenioRepository,
                           EspecialidadeRepository especialidadeRepository,
-                          DenteRepository denteRepository,
-                          ConsultaRepository consultaRepository) {
+                          ConsultaRepository consultaRepository,
+                          ObjectMapper objectMapper) {
         this.perfilRepository = perfilRepository;
-        this.estadoCivilRepository = estadoCivilRepository;
         this.convenioRepository = convenioRepository;
         this.usuarioRepository = usuarioRepository;
         this.clienteRepository = clienteRepository;
         this.clienteConvenioRepository = clienteConvenioRepository;
         this.especialidadeRepository = especialidadeRepository;
-        this.denteRepository = denteRepository;
         this.consultaRepository = consultaRepository;
+        this.objectMapper = objectMapper;
     }
 
     @Override
     public void run(String... args) {
         try {
-            seedPerfis();
-            seedEstadosCivis();
-            seedEspecialidades();
-            seedDentes();
-            List<Convenio> convenios = seedConvenios();
+            List<Convenio> convenios = convenioRepository.findAll();
             seedUsuarios();
             seedClientes(convenios);
             seedConsultas();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             log.warn("Aviso ao executar DatabaseSeeder: {}", e.getMessage());
         }
     }
 
-    private void seedEspecialidades() {
-        if (especialidadeRepository.count() == 0) {
-            especialidadeRepository.saveAll(List.of(
-                    new Especialidade(null, "Clínica Geral"),
-                    new Especialidade(null, "Ortodontia"),
-                    new Especialidade(null, "Endodontia"),
-                    new Especialidade(null, "Periodontia")
-            ));
-        }
-    }
-
-    private void seedDentes() {
-        if (denteRepository.count() > 0) {
-            return;
-        }
-        String[] nomes = {
-                "Incisivo Central",
-                "Incisivo Lateral",
-                "Canino",
-                "1º Pré-molar",
-                "2º Pré-molar",
-                "1º Molar",
-                "2º Molar",
-                "3º Molar (Siso)"
-        };
-        List<Dente> dentes = new ArrayList<>();
-        for (int quadrante = 1; quadrante <= 4; quadrante++) {
-            String arcada = quadrante <= 2 ? "SUPERIOR" : "INFERIOR";
-            for (int posicao = 1; posicao <= 8; posicao++) {
-                int numero = quadrante * 10 + posicao;
-                dentes.add(new Dente(numero, nomes[posicao - 1] + " (" + numero + ")", arcada, quadrante));
-            }
-        }
-        denteRepository.saveAll(dentes);
-    }
-
-    private void seedPerfis() {
-        if (perfilRepository.count() == 0) {
-            perfilRepository.saveAll(List.of(
-                    new Perfil(null, "Admin"),
-                    new Perfil(null, "Dentista"),
-                    new Perfil(null, "Recepcionista")
-            ));
-        }
-    }
-
-    private void seedEstadosCivis() {
-        if (estadoCivilRepository.count() == 0) {
-            estadoCivilRepository.saveAll(List.of(
-                    new EstadoCivil(null, "Solteiro(a)"),
-                    new EstadoCivil(null, "Casado(a)"),
-                    new EstadoCivil(null, "Divorciado(a)"),
-                    new EstadoCivil(null, "Viúvo(a)")
-            ));
-        }
-    }
-
-    private List<Convenio> seedConvenios() {
-        if (convenioRepository.count() == 0) {
-            convenioRepository.saveAll(List.of(
-                    new Convenio("Particular"),
-                    new Convenio("Amil Dental"),
-                    new Convenio("Bradesco Dental"),
-                    new Convenio("SulAmérica Odonto")
-            ));
-        }
-        return convenioRepository.findAll();
-    }
-
     private void seedUsuarios() {
         List<Perfil> perfis = perfilRepository.findAll();
-        Perfil perfilAdmin = perfis.stream().filter(p -> "Admin".equalsIgnoreCase(p.getNome())).findFirst().orElse(new Perfil(1, "Admin"));
-        Perfil perfilDentista = perfis.stream().filter(p -> "Dentista".equalsIgnoreCase(p.getNome())).findFirst().orElse(new Perfil(2, "Dentista"));
-        Perfil perfilRecepcao = perfis.stream().filter(p -> "Recepcionista".equalsIgnoreCase(p.getNome())).findFirst().orElse(new Perfil(3, "Recepcionista"));
+        Perfil perfilAdmin = encontrarPerfil(perfis, "Admin", 1);
+        Perfil perfilDentista = encontrarPerfil(perfis, "Dentista", 2);
+        Perfil perfilRecepcao = encontrarPerfil(perfis, "Recepcionista", 3);
 
         record UsuarioSeed(String nome, String email, Perfil perfil, String cpf, String cro, boolean ativo) {}
 
@@ -191,60 +149,69 @@ public class DatabaseSeeder implements CommandLineRunner {
         }
     }
 
+    private Perfil encontrarPerfil(List<Perfil> perfis, String nome, int idFallback) {
+        return perfis.stream()
+                .filter(p -> nome.equalsIgnoreCase(p.getNome()))
+                .findFirst()
+                .orElse(new Perfil(idFallback, nome));
+    }
+
     private void seedClientes(List<Convenio> convenios) {
-        if (clienteRepository.count() > 0) {
-            return;
-        }
-
-        record ClienteSeed(String nome, String cpf, String rg, LocalDate dataNascimento, String celular,
-                           String email, char sexo, String naturalidade, int fkEstadoCivil,
-                           String endereco, String cep, int indiceConvenio) {}
-
-        List<ClienteSeed> seeds = List.of(
-                new ClienteSeed("Carlos Silva", "12312312345", "123456789", LocalDate.of(1990, 5, 15), "11987654321", "carlos.silva@email.com", 'M', "São Paulo", 1, "Rua das Flores, 120", "01001000", 0),
-                new ClienteSeed("Maria Oliveira", "23423423456", "234567890", LocalDate.of(1985, 8, 20), "11912345678", "maria.oliveira@email.com", 'F', "Campinas", 2, "Av. Paulista, 1500", "01310100", 1),
-                new ClienteSeed("Lucas Santos", "34534534567", "345678901", LocalDate.of(2000, 11, 10), "11998877665", "lucas.santos@email.com", 'M', "Santos", 1, "Rua Augusta, 450", "01305000", 2),
-                new ClienteSeed("Juliana Costa", "45645645678", "456789012", LocalDate.of(1995, 3, 25), "11977665544", "juliana.costa@email.com", 'F', "São Paulo", 1, "Alameda Santos, 800", "01419001", 0),
-                new ClienteSeed("Enzo Oliveira", "56756756789", "567890123", LocalDate.of(2016, 4, 10), "11954684815", "enzo.oliveira@email.com", 'M', "Campinas", 1, "Av. Paulista, 1500", "01310100", 1),
-                new ClienteSeed("Roberto Ferreira", "67867867890", "678901234", LocalDate.of(1978, 11, 3), "1133445566", "roberto.ferreira@email.com", 'M', "São Paulo", 2, "Rua da Consolação, 900", "01301000", 0)
-        );
+        List<ClienteSeed> seeds = carregarClientesDemo();
 
         int inseridos = 0;
         for (ClienteSeed s : seeds) {
             if (clienteRepository.findByCpf(s.cpf()).isEmpty() && clienteRepository.findByEmail(s.email()).isEmpty()) {
-                Cliente c = new Cliente();
-                c.setNome(s.nome());
-                c.setCpf(s.cpf());
-                c.setRg(s.rg());
-                c.setDataNascimento(s.dataNascimento());
-                c.setNumeroCelular(s.celular());
-                c.setEmail(s.email());
-                c.setSexo(s.sexo());
-                c.setNaturalidade(s.naturalidade());
-                c.setNacionalidade("Brasileira");
-                c.setFkEstadoCivil(s.fkEstadoCivil());
-                c.setEnderecoResidencial(s.endereco());
-                c.setCep(s.cep());
-                Cliente salvo = clienteRepository.save(c);
+                Cliente salvo = clienteRepository.save(criarClienteEntidade(s));
                 inseridos++;
-
-                if (!convenios.isEmpty()) {
-                    Convenio conv = convenios.get(Math.min(s.indiceConvenio(), convenios.size() - 1));
-                    ClienteConvenio cc = new ClienteConvenio();
-                    cc.setCliente(salvo);
-                    cc.setConvenio(conv);
-                    cc.setNumeroInscricao("INSC-" + s.cpf().substring(0, 6));
-                    clienteConvenioRepository.save(cc);
-                }
+                vincularConvenioInicial(salvo, convenios, s);
             }
         }
         if (inseridos > 0) {
-            log.info("DatabaseSeeder: {} pacientes básicos inseridos no banco.", inseridos);
+            log.info("DatabaseSeeder: {} novos pacientes inseridos.", inseridos);
         }
     }
 
+    private List<ClienteSeed> carregarClientesDemo() {
+        ClassPathResource resource = new ClassPathResource(CLIENTES_DEMO_RESOURCE);
+        try (InputStream is = resource.getInputStream()) {
+            return objectMapper.readValue(is, new TypeReference<>() {});
+        } catch (IOException e) {
+            throw new UncheckedIOException("Erro ao carregar pacientes de demonstração", e);
+        }
+    }
+
+    private Cliente criarClienteEntidade(ClienteSeed s) {
+        Cliente c = new Cliente();
+        c.setNome(s.nome());
+        c.setCpf(s.cpf());
+        c.setRg(s.rg());
+        c.setDataNascimento(s.dataNascimento());
+        c.setNumeroCelular(s.celular());
+        c.setEmail(s.email());
+        c.setSexo(s.sexo());
+        c.setNaturalidade(s.naturalidade());
+        c.setNacionalidade("Brasileira");
+        c.setFkEstadoCivil(s.fkEstadoCivil());
+        c.setEnderecoResidencial(s.endereco());
+        c.setCep(s.cep());
+        return c;
+    }
+
+    private void vincularConvenioInicial(Cliente cliente, List<Convenio> convenios, ClienteSeed s) {
+        if (convenios.isEmpty()) {
+            return;
+        }
+        Convenio conv = convenios.get(Math.min(s.indiceConvenio(), convenios.size() - 1));
+        ClienteConvenio cc = new ClienteConvenio();
+        cc.setCliente(cliente);
+        cc.setConvenio(conv);
+        cc.setNumeroInscricao("INSC-" + s.cpf().substring(0, 6));
+        clienteConvenioRepository.save(cc);
+    }
+
     private void seedConsultas() {
-        if (consultaRepository.count() > 0) {
+        if (consultaRepository.count() > 20) {
             return;
         }
         List<Usuario> dentistas = usuarioRepository.findAll().stream()
@@ -261,38 +228,84 @@ public class DatabaseSeeder implements CommandLineRunner {
 
         LocalDate hoje = LocalDate.now();
         List<Consulta> novasConsultas = new ArrayList<>();
+        int indiceCliente = 0;
 
-        // Semana vigente (ontem, hoje, amanhã, depois de amanhã)
-        novasConsultas.add(criarConsultaSeed(clientes.get(0), dentistas.get(0), especialidades.get(0), hoje, LocalTime.of(9, 0), "CONCLUIDA", "Avaliação clínica periódica"));
-        novasConsultas.add(criarConsultaSeed(clientes.get(1 % clientes.size()), dentistas.get(0), especialidades.get(1 % especialidades.size()), hoje, LocalTime.of(14, 30), "AGENDADA", "Restauração em resina composta"));
-        novasConsultas.add(criarConsultaSeed(clientes.get(2 % clientes.size()), dentistas.get(1 % dentistas.size()), especialidades.get(0), hoje, LocalTime.of(11, 0), "AGENDADA", "Profilaxia e raspagem"));
-        novasConsultas.add(criarConsultaSeed(clientes.get(0), dentistas.get(0), especialidades.get(0), hoje.plusDays(1), LocalTime.of(10, 0), "AGENDADA", "Retorno"));
-        novasConsultas.add(criarConsultaSeed(clientes.get(1 % clientes.size()), dentistas.get(1 % dentistas.size()), especialidades.get(1 % especialidades.size()), hoje.plusDays(1), LocalTime.of(14, 0), "CONFIRMADA", "Acompanhamento"));
-        novasConsultas.add(criarConsultaSeed(clientes.get(2 % clientes.size()), dentistas.get(0), especialidades.get(0), hoje.minusDays(1), LocalTime.of(10, 0), "CONCLUIDA", "Manutenção preventiva"));
+        for (int diasAtras = 240; diasAtras >= 1; diasAtras--) {
+            LocalDate data = hoje.minusDays(diasAtras);
+            if (data.getDayOfWeek() == DayOfWeek.SUNDAY) {
+                continue;
+            }
 
-        // Semana passada
-        novasConsultas.add(criarConsultaSeed(clientes.get(0), dentistas.get(0), especialidades.get(0), hoje.minusDays(7), LocalTime.of(9, 0), "CONCLUIDA", "Profilaxia periódica"));
-        novasConsultas.add(criarConsultaSeed(clientes.get(1 % clientes.size()), dentistas.get(1 % dentistas.size()), especialidades.get(1 % especialidades.size()), hoje.minusDays(7), LocalTime.of(15, 0), "CONCLUIDA", "Restauração"));
-        novasConsultas.add(criarConsultaSeed(clientes.get(2 % clientes.size()), dentistas.get(0), especialidades.get(0), hoje.minusDays(8), LocalTime.of(10, 30), "CONCLUIDA", "Retorno pós-procedimento"));
-        novasConsultas.add(criarConsultaSeed(clientes.get(0), dentistas.get(1 % dentistas.size()), especialidades.get(1 % especialidades.size()), hoje.minusDays(9), LocalTime.of(16, 0), "CANCELADA", "Cancelamento informado pelo paciente"));
+            // Crescimento progressivo ao longo dos meses para refletir evolução real no dashboard
+            int dentistasNoDia = diasAtras > 120 ? 1 : (diasAtras > 45 ? 2 : 3);
+            int slotsPorDentista = data.getDayOfWeek() == DayOfWeek.SATURDAY
+                    ? 5
+                    : (diasAtras > 60 ? 6 : 7);
+
+            for (int d = 0; d < Math.min(dentistasNoDia, dentistas.size()); d++) {
+                Usuario dentista = dentistas.get((diasAtras + d) % dentistas.size());
+                for (int s = 0; s < Math.min(slotsPorDentista, HORARIOS_INICIO.length); s++) {
+                    Cliente cliente = clientes.get(indiceCliente % clientes.size());
+                    indiceCliente++;
+                    Especialidade esp = especialidades.get((diasAtras + s + d) % especialidades.size());
+                    novasConsultas.add(criarConsultaDemo(data, dentista, cliente, esp, diasAtras, d, s));
+                }
+            }
+        }
 
         consultaRepository.saveAll(novasConsultas);
-        log.info("DatabaseSeeder: {} consultas (semana vigente e anterior) inseridas.", novasConsultas.size());
+        log.info("DatabaseSeeder: {} consultas históricas inseridas para o dashboard.", novasConsultas.size());
     }
 
-    private Consulta criarConsultaSeed(Cliente cliente, Usuario dentista, Especialidade especialidade,
-                                       LocalDate data, LocalTime inicio, String status, String observacoes) {
+    private Consulta criarConsultaDemo(LocalDate data, Usuario dentista, Cliente cliente,
+                                     Especialidade esp, int diasAtras, int d, int slot) {
+        LocalTime inicio = HORARIOS_INICIO[slot];
+        String status = resolverStatusDemo(diasAtras, d, slot);
+
         Consulta c = new Consulta();
         c.setCliente(cliente);
         c.setUsuario(dentista);
-        c.setEspecialidade(especialidade);
+        c.setEspecialidade(esp);
         c.setData(data);
         c.setHorarioInicio(inicio);
         c.setHorarioFim(inicio.plusMinutes(45));
         c.setStatus(status);
-        c.setObservacoes(observacoes);
+        c.setObservacoes(OBSERVACOES_PADRAO[(diasAtras + slot) % OBSERVACOES_PADRAO.length]);
         c.setPularOdontograma(true);
-        c.setLembreteEnviado("CONCLUIDA".equals(status));
+        c.setLembreteEnviado("CONCLUIDA".equals(status) || "CONFIRMADA".equals(status));
         return c;
     }
+
+    private String resolverStatusDemo(int diasAtras, int d, int slot) {
+        // Distribuição realista entre Concluída, Confirmada, Agendada e Cancelada
+        int mod = (diasAtras * 7 + d * 3 + slot) % 16;
+        if (mod == 0) {
+            return "CANCELADA";
+        }
+        if (diasAtras <= 3 && mod <= 4) {
+            return "AGENDADA";
+        }
+        if (diasAtras <= 10 && mod <= 5) {
+            return "CONFIRMADA";
+        }
+        if (mod == 1) {
+            return "CONFIRMADA";
+        }
+        return "CONCLUIDA";
+    }
+
+    private record ClienteSeed(
+            String nome,
+            String cpf,
+            String rg,
+            LocalDate dataNascimento,
+            String celular,
+            String email,
+            char sexo,
+            String naturalidade,
+            int fkEstadoCivil,
+            String endereco,
+            String cep,
+            int indiceConvenio
+    ) {}
 }

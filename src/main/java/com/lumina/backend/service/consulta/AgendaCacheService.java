@@ -110,7 +110,7 @@ public class AgendaCacheService {
             return consultas;
         }
         return consultas.stream()
-                .filter(c -> c.getUsuario() != null && idUsuario.equals(c.getUsuario().getIdUsuario()))
+                .filter(c -> c.usuario() != null && idUsuario.equals(c.usuario().idUsuario()))
                 .toList();
     }
 
@@ -197,8 +197,8 @@ public class AgendaCacheService {
         try {
             Map<LocalDate, List<ConsultaResponse>> porDia = new HashMap<>();
             for (ConsultaResponse consulta : consultas) {
-                if (consulta.getData() != null) {
-                    porDia.computeIfAbsent(consulta.getData(), d -> new ArrayList<>()).add(consulta);
+                if (consulta.data() != null) {
+                    porDia.computeIfAbsent(consulta.data(), d -> new ArrayList<>()).add(consulta);
                 }
             }
             // Dias sem consulta tambem sao gravados (lista vazia), senao nunca dariam HIT.
