@@ -24,6 +24,7 @@ public class EmailService {
 
     private static final DateTimeFormatter EXPIRACAO_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
     private static final String TEMPLATE_ACESSO_INICIAL = "email-acesso-inicial";
+    private static final String DEFAULT_MAIL_FROM = "no-reply@lumina.com";
 
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
     private final JavaMailSender directMailSender;
@@ -33,6 +34,8 @@ public class EmailService {
     private final boolean mailEnabled;
     private final long validadeHoras;
     private final String mailHost;
+    private final String mailUsername;
+    private final String mailPassword;
 
     @Autowired
     public EmailService(ObjectProvider<JavaMailSender> mailSenderProvider,
@@ -41,15 +44,11 @@ public class EmailService {
                         @Value("${lumina.mail.from:no-reply@lumina.com}") String mailFrom,
                         @Value("${lumina.mail.enabled:true}") boolean mailEnabled,
                         @Value("${lumina.seguranca.senha-temporaria-validade-horas:72}") long validadeHoras,
-                        @Value("${spring.mail.host:}") String mailHost) {
-        this.mailSenderProvider = mailSenderProvider;
-        this.directMailSender = null;
-        this.templateEngine = templateEngine;
-        this.appPublicUrl = limparBarraFinal(appPublicUrl);
-        this.mailFrom = mailFrom;
-        this.mailEnabled = mailEnabled;
-        this.validadeHoras = validadeHoras;
-        this.mailHost = mailHost;
+                        @Value("${spring.mail.host:}") String mailHost,
+                        @Value("${spring.mail.username:}") String mailUsername,
+                        @Value("${spring.mail.password:}") String mailPassword) {
+        this(mailSenderProvider, null, templateEngine, appPublicUrl, mailFrom,
+                mailEnabled, validadeHoras, mailHost, mailUsername, mailPassword);
     }
 
     public EmailService(JavaMailSender mailSender,
@@ -58,14 +57,43 @@ public class EmailService {
                         String mailFrom,
                         boolean mailEnabled,
                         long validadeHoras) {
-        this.mailSenderProvider = null;
-        this.directMailSender = mailSender;
+        this(mailSender, templateEngine, appPublicUrl, mailFrom,
+                mailEnabled, validadeHoras, "configured", "", "");
+    }
+
+    EmailService(JavaMailSender mailSender,
+                 TemplateEngine templateEngine,
+                 String appPublicUrl,
+                 String mailFrom,
+                 boolean mailEnabled,
+                 long validadeHoras,
+                 String mailHost,
+                 String mailUsername,
+                 String mailPassword) {
+        this(null, mailSender, templateEngine, appPublicUrl, mailFrom,
+                mailEnabled, validadeHoras, mailHost, mailUsername, mailPassword);
+    }
+
+    private EmailService(ObjectProvider<JavaMailSender> mailSenderProvider,
+                         JavaMailSender directMailSender,
+                         TemplateEngine templateEngine,
+                         String appPublicUrl,
+                         String mailFrom,
+                         boolean mailEnabled,
+                         long validadeHoras,
+                         String mailHost,
+                         String mailUsername,
+                         String mailPassword) {
+        this.mailSenderProvider = mailSenderProvider;
+        this.directMailSender = directMailSender;
         this.templateEngine = templateEngine;
         this.appPublicUrl = limparBarraFinal(appPublicUrl);
         this.mailFrom = mailFrom;
         this.mailEnabled = mailEnabled;
         this.validadeHoras = validadeHoras;
-        this.mailHost = "configured";
+        this.mailHost = mailHost;
+        this.mailUsername = mailUsername;
+        this.mailPassword = mailPassword;
     }
 
     public boolean enviarAcessoProvisorio(String destinatario, String nome, String senhaProvisoria, LocalDateTime expiraEm) {
@@ -75,8 +103,13 @@ public class EmailService {
         }
 
         JavaMailSender mailSender = resolverMailSender();
-        if (mailSender == null || mailHost == null || mailHost.isBlank()) {
+        if (mailSender == null || isBlank(mailHost)) {
             log.warn("Servidor SMTP nao configurado para envio de acesso provisorio. Destinatario: [{}]", destinatario);
+            return false;
+        }
+
+        if (isGmailHost(mailHost) && (isBlank(mailUsername) || isBlank(mailPassword))) {
+            log.warn("Credenciais SMTP do Gmail nao configuradas (MAIL_USERNAME / MAIL_PASSWORD). Destinatario: [{}]", destinatario);
             return false;
         }
 
@@ -93,7 +126,7 @@ public class EmailService {
 
             MimeMessage mimeMessage = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, StandardCharsets.UTF_8.name());
-            helper.setFrom(mailFrom);
+            helper.setFrom(resolverRemetente());
             helper.setTo(destinatario);
             helper.setSubject("Lumina — Dados de acesso provisório");
             helper.setText(corpoHtml, true);
@@ -105,6 +138,23 @@ public class EmailService {
             log.warn("Falha ao enviar e-mail de acesso provisorio para [{}]: {}", destinatario, ex.getMessage());
             return false;
         }
+    }
+
+    private String resolverRemetente() {
+        boolean usarUsernameComoRemetente = isBlank(mailFrom)
+                || (DEFAULT_MAIL_FROM.equalsIgnoreCase(mailFrom.trim()) && isGmailHost(mailHost));
+        if (usarUsernameComoRemetente && !isBlank(mailUsername) && mailUsername.contains("@")) {
+            return mailUsername.trim();
+        }
+        return !isBlank(mailFrom) ? mailFrom.trim() : DEFAULT_MAIL_FROM;
+    }
+
+    private static boolean isGmailHost(String host) {
+        return !isBlank(host) && host.trim().toLowerCase(Locale.ROOT).contains("gmail.com");
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     private JavaMailSender resolverMailSender() {

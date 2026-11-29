@@ -125,6 +125,55 @@ class EmailServiceTest {
         verifyNoInteractions(mailSender);
     }
 
+    @Test
+    @DisplayName("Não deve tentar conectar ao Gmail quando credenciais estiverem em branco")
+    void naoDeveEnviarViaGmailSemCredenciais() {
+        EmailService service = new EmailService(
+                mailSender, templateEngine, "http://localhost:5173", "", true, 72,
+                "smtp.gmail.com", "", "");
+
+        boolean enviado = service.enviarAcessoProvisorio(
+                "destino@lumina.com", "Teste", "Tmp@123456", LocalDateTime.now().plusHours(72));
+
+        assertFalse(enviado);
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    @DisplayName("Deve usar mailUsername como remetente no Gmail quando mailFrom estiver vazio ou padrão")
+    void deveUsarUsernameComoRemetenteNoGmailQuandoFromPadraoOuVazio() throws Exception {
+        MimeMessage mimeMessage = new MimeMessage((Session) null);
+        when(mailSender.createMimeMessage()).thenReturn(mimeMessage);
+
+        EmailService service = new EmailService(
+                mailSender, templateEngine, "http://localhost:5173", "no-reply@lumina.com", true, 72,
+                "smtp.gmail.com", "clinica@gmail.com", "app-password");
+
+        boolean enviado = service.enviarAcessoProvisorio(
+                "destino@lumina.com", "Dra. Marina", "Tmp#9876AbCd", LocalDateTime.of(2026, 11, 25, 17, 0));
+
+        assertTrue(enviado);
+        verify(mailSender, times(1)).send(mimeMessage);
+        assertEquals("clinica@gmail.com", mimeMessage.getFrom()[0].toString());
+    }
+
+    @Test
+    @DisplayName("Deve preservar mailFrom explícito mesmo usando Gmail")
+    void devePreservarFromExplicitoNoGmail() throws Exception {
+        MimeMessage mimeMessage = new MimeMessage((Session) null);
+        when(mailSender.createMimeMessage()).thenReturn(mimeMessage);
+
+        EmailService service = new EmailService(
+                mailSender, templateEngine, "http://localhost:5173", "contato@clinica.com", true, 72,
+                "smtp.gmail.com", "clinica@gmail.com", "app-password");
+
+        boolean enviado = service.enviarAcessoProvisorio(
+                "destino@lumina.com", "Dra. Marina", "Tmp#9876AbCd", LocalDateTime.of(2026, 11, 25, 17, 0));
+
+        assertTrue(enviado);
+        assertEquals("contato@clinica.com", mimeMessage.getFrom()[0].toString());
+    }
+
     private void assertNenhumaSenhaNosLogs(String senha) {
         for (ILoggingEvent evento : logAppender.list) {
             assertFalse(evento.getFormattedMessage().contains(senha),
