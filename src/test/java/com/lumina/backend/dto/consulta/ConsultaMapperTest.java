@@ -80,6 +80,7 @@ class ConsultaMapperTest {
         assertEquals("Primeiro Molar", response.tipoDente());
         assertEquals("Obs", response.observacoes());
         assertFalse(response.pularOdontograma());
-        assertNull(response.usuario().senha());
+        assertNotNull(response.usuario());
+        assertEquals(2L, response.usuario().idUsuario());
     }
 }

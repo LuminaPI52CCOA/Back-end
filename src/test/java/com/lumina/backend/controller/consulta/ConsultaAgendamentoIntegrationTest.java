@@ -219,7 +219,7 @@ class ConsultaAgendamentoIntegrationTest {
         assertEquals(id, consulta.get("id").asLong());
         assertEquals(idCliente, consulta.get("cliente").get("idCliente").asLong());
         assertEquals(idDentista, consulta.get("usuario").get("idUsuario").asLong());
-        assertTrue(consulta.get("usuario").get("senha").isNull());
+        assertFalse(consulta.get("usuario").has("senha"));
         assertEquals("AGENDADA", consulta.get("status").asText());
         assertEquals(30, consulta.get("duracaoMinutos").asInt());
         assertEquals("09:00:00", consulta.get("horarioInicio").asText());

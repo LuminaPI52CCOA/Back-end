@@ -38,7 +38,7 @@ public class ClienteService {
     /** Cache da agenda: cada consulta cacheada leva junto os dados do paciente. */
     @Autowired
     public void setAgendaCache(AgendaCacheService agendaCache) {
-        this.agendaCache = agendaCache;
+        this.agendaCache = agendaCache != null ? agendaCache : AgendaCacheService.desativado();
     }
 
     public ClienteService(ClienteRepository clienteRepository,

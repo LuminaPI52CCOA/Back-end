@@ -11,6 +11,8 @@ public record UsuarioSessaoDto(
         @Schema(description = "Email do usuario autenticado", example = "ana.souza@lumina.com", type = "string", format = "email")
         String email,
         @Schema(description = "Perfil de acesso do usuario autenticado", example = "DENTISTA", allowableValues = {"ADMIN", "DENTISTA", "RECEPCIONISTA"})
-        String perfil
+        String perfil,
+        @Schema(description = "Indica se o usuario precisa redefinir a senha provisoria no primeiro acesso", example = "false", type = "boolean")
+        boolean primeiroAcesso
 ) {
 }

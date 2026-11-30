@@ -8,6 +8,7 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
+import java.util.Locale;
 import java.util.Optional;
 
 @Service
@@ -19,18 +20,15 @@ public class AutenticacaoService implements UserDetailsService {
         this.usuarioRepository = usuarioRepository;
     }
 
-    // Método da interface implementada
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-
-        Optional<Usuario> usuarioOpt = usuarioRepository.findByEmail(username);
+        String emailNormalizado = username != null ? username.trim().toLowerCase(Locale.ROOT) : "";
+        Optional<Usuario> usuarioOpt = usuarioRepository.findByEmailIgnoreCase(emailNormalizado);
 
         if (usuarioOpt.isEmpty()) {
-
             throw new UsernameNotFoundException(String.format("usuário: %s não encontrado", username));
         }
 
         return new UsuarioDetalhesDto(usuarioOpt.get());
     }
 }
-

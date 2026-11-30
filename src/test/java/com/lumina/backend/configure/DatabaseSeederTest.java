@@ -101,7 +101,7 @@ class DatabaseSeederTest {
 
         seeder.run();
 
-        verify(usuarioRepository, times(12)).save(any(Usuario.class));
+        verify(usuarioRepository, times(12)).save(argThat(u -> Boolean.FALSE.equals(u.getPrimeiroAcesso())));
         verify(clienteRepository, times(174)).save(any(Cliente.class));
         verify(clienteConvenioRepository, times(174)).save(any());
         verify(consultaRepository, times(1)).saveAll(any());

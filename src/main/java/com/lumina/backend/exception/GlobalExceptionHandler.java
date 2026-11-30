@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -71,6 +72,18 @@ public class GlobalExceptionHandler {
                 request.getRequestURI()
         );
         return ResponseEntity.status(HttpStatus.CONFLICT).body(erro);
+    }
+
+    @ExceptionHandler(RegraNegocioException.class)
+    public ResponseEntity<ErroRespostaDto> handleRegraNegocio(RegraNegocioException ex, HttpServletRequest request) {
+        log.warn("Regra de negocio violada: {} no caminho {}", ex.getMessage(), request.getRequestURI());
+        ErroRespostaDto erro = new ErroRespostaDto(
+                HttpStatus.BAD_REQUEST.value(),
+                HttpStatus.BAD_REQUEST.getReasonPhrase(),
+                ex.getMessage(),
+                request.getRequestURI()
+        );
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(erro);
     }
 
     @ExceptionHandler(AgendamentoInvalidoException.class)
@@ -151,6 +164,32 @@ public class GlobalExceptionHandler {
                 request.getRequestURI()
         );
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(erro);
+    }
+
+    @ExceptionHandler(SenhaProvisoriaExpiradaException.class)
+    public ResponseEntity<ErroRespostaDto> handleSenhaProvisoriaExpirada(SenhaProvisoriaExpiradaException ex, HttpServletRequest request) {
+        log.warn("Senha provisoria expirada no caminho {}", request.getRequestURI());
+        ErroRespostaDto erro = new ErroRespostaDto(
+                HttpStatus.FORBIDDEN.value(),
+                HttpStatus.FORBIDDEN.getReasonPhrase(),
+                ex.getMessage(),
+                request.getRequestURI(),
+                "SENHA_PROVISORIA_EXPIRADA"
+        );
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(erro);
+    }
+
+    @ExceptionHandler(DisabledException.class)
+    public ResponseEntity<ErroRespostaDto> handleDisabledUser(DisabledException ex, HttpServletRequest request) {
+        log.warn("Tentativa de login de usuario desativado no caminho {}", request.getRequestURI());
+        ErroRespostaDto erro = new ErroRespostaDto(
+                HttpStatus.FORBIDDEN.value(),
+                HttpStatus.FORBIDDEN.getReasonPhrase(),
+                ex.getMessage(),
+                request.getRequestURI(),
+                "USUARIO_DESATIVADO"
+        );
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(erro);
     }
 
     @ExceptionHandler({BadCredentialsException.class, org.springframework.security.core.AuthenticationException.class})

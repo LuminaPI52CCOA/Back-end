@@ -1,29 +1,30 @@
 package com.lumina.backend.security;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lumina.backend.service.usuario.AutenticacaoService;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
-import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
@@ -34,6 +35,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
@@ -72,13 +74,13 @@ public class SecurityConfiguracao {
             "/actuator/info",
             "/usuarios/login/**",
             "/usuarios/logout/**",
-            "/usuarios",
             "/alexa/vincular",
             "/error/**"
     };
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http,
+                                           PrimeiroAcessoFilter primeiroAcessoFilter) throws Exception {
         http
                 // Habilita CORS com a configuração definida em corsConfigurationSource()
                 .cors(Customizer.withDefaults())
@@ -106,6 +108,8 @@ public class SecurityConfiguracao {
 
         // Adiciona o filtro JWT ANTES do filtro padrão de autenticação por usuário/senha.
         http.addFilterBefore(jwtAuthenticationFilterBean(), UsernamePasswordAuthenticationFilter.class);
+        // Bloqueia endpoints para usuários com primeiroAcesso=true após a autenticação JWT.
+        http.addFilterAfter(primeiroAcessoFilter, AutenticacaoFilter.class);
         // Adiciona o filtro para carregar o token CSRF após o filtro de autenticação
         http.addFilterAfter(new CsrfCookieFilter(), UsernamePasswordAuthenticationFilter.class);
 
@@ -147,24 +151,40 @@ public class SecurityConfiguracao {
     }
 
     @Bean
-    public AuthenticationManager authManager(HttpSecurity http) throws Exception {
+    public AuthenticationProvider authenticationProvider(Clock clock) {
+        return new AutenticacaoProvider(autenticacaoService, passwordEncoder(), clock);
+    }
+
+    @Bean
+    public AuthenticationManager authManager(HttpSecurity http, AuthenticationProvider authenticationProvider) throws Exception {
         AuthenticationManagerBuilder authenticationManagerBuilder =
                 http.getSharedObject(AuthenticationManagerBuilder.class);
-        authenticationManagerBuilder.authenticationProvider(
-                new com.lumina.backend.security.AutenticacaoProvider(autenticacaoService, passwordEncoder()));
+        authenticationManagerBuilder.authenticationProvider(authenticationProvider);
         return authenticationManagerBuilder.build();
     }
 
 
     @Bean
     public Filter jwtAuthenticationFilterBean() {
-        return new com.lumina.backend.security.AutenticacaoFilter(autenticacaoService, jwtAuthenticationUtilBean());
+        return new AutenticacaoFilter(autenticacaoService, jwtAuthenticationUtilBean());
     }
 
+    @Bean
+    public PrimeiroAcessoFilter primeiroAcessoFilterBean(ObjectMapper objectMapper) {
+        return new PrimeiroAcessoFilter(objectMapper);
+    }
 
     @Bean
-    public com.lumina.backend.security.GerenciadorTokenJwt jwtAuthenticationUtilBean() {
-        return new com.lumina.backend.security.GerenciadorTokenJwt();
+    public FilterRegistrationBean<PrimeiroAcessoFilter> primeiroAcessoFilterRegistration(
+            PrimeiroAcessoFilter filter) {
+        FilterRegistrationBean<PrimeiroAcessoFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public GerenciadorTokenJwt jwtAuthenticationUtilBean() {
+        return new GerenciadorTokenJwt();
     }
 
 

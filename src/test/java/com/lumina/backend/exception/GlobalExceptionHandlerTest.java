@@ -12,7 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.authentication.DisabledException;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.when;
@@ -57,6 +57,56 @@ class GlobalExceptionHandlerTest {
         assertNotNull(resposta.getBody());
         assertEquals(409, resposta.getBody().status());
         assertEquals("CPF já existe", resposta.getBody().mensagem());
+    }
+
+    @Test
+    @DisplayName("Deve tratar RegraNegocioException com status 400")
+    void deveTratarRegraNegocio() {
+        when(request.getRequestURI()).thenReturn("/usuarios");
+
+        ResponseEntity<ErroRespostaDto> resposta = handler.handleRegraNegocio(
+                new RegraNegocioException("CRO é obrigatório para dentistas"),
+                request
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, resposta.getStatusCode());
+        assertNotNull(resposta.getBody());
+        assertEquals(400, resposta.getBody().status());
+        assertEquals("CRO é obrigatório para dentistas", resposta.getBody().mensagem());
+    }
+
+    @Test
+    @DisplayName("Deve tratar DisabledException e SenhaProvisoriaExpiradaException com status 403 e código específico")
+    void deveTratarUsuarioDesativadoESenhaExpirada() {
+        when(request.getRequestURI()).thenReturn("/usuarios/login");
+
+        ResponseEntity<ErroRespostaDto> desativado = handler.handleDisabledUser(
+                new DisabledException("Usuário desativado. Procure a recepção."),
+                request
+        );
+        assertEquals(HttpStatus.FORBIDDEN, desativado.getStatusCode());
+        assertEquals("USUARIO_DESATIVADO", desativado.getBody().codigo());
+
+        ResponseEntity<ErroRespostaDto> expirada = handler.handleSenhaProvisoriaExpirada(
+                new SenhaProvisoriaExpiradaException("Sua senha provisória expirou."),
+                request
+        );
+        assertEquals(HttpStatus.FORBIDDEN, expirada.getStatusCode());
+        assertEquals("SENHA_PROVISORIA_EXPIRADA", expirada.getBody().codigo());
+    }
+
+    @Test
+    @DisplayName("Deve tratar BadCredentialsException com status 401")
+    void deveTratarBadCredentials() {
+        when(request.getRequestURI()).thenReturn("/usuarios/login");
+
+        ResponseEntity<ErroRespostaDto> resposta = handler.handleBadCredentials(
+                new BadCredentialsException("Credenciais inválidas"),
+                request
+        );
+
+        assertEquals(HttpStatus.UNAUTHORIZED, resposta.getStatusCode());
+        assertEquals(401, resposta.getBody().status());
     }
 
     @Test

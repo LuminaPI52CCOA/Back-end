@@ -78,7 +78,7 @@ class AgendaCacheServiceTest {
                 null, null, null, null, null, null, null, null, null, null, null
         );
         UsuarioResponse dentista = new UsuarioResponse(
-                idDentista, "Dra. Ana", null, null, null, null, null, null
+                idDentista, "Dra. Ana", null, null, null, null, null, null, null, null, null
         );
         return new ConsultaResponse(
                 id, cliente, dentista, data, LocalTime.of(hora, 0), LocalTime.of(hora, 30),

@@ -1,17 +1,21 @@
 package com.lumina.backend.service.consulta;
 
 import com.lumina.backend.dto.cliente.ClienteRequest;
-import com.lumina.backend.dto.usuario.UsuarioRequest;
+import com.lumina.backend.dto.usuario.UsuarioAtualizacaoRequest;
 import com.lumina.backend.exception.EntidadeNaoEncontradaException;
 import com.lumina.backend.model.Cliente;
 import com.lumina.backend.model.Perfil;
 import com.lumina.backend.model.Usuario;
 import com.lumina.backend.repository.AnamneseRepository;
 import com.lumina.backend.repository.ClienteRepository;
+import com.lumina.backend.repository.ConsultaRepository;
 import com.lumina.backend.repository.EstadoCivilRepository;
+import com.lumina.backend.repository.PerfilRepository;
 import com.lumina.backend.repository.UsuarioRepository;
 import com.lumina.backend.security.GerenciadorTokenJwt;
 import com.lumina.backend.service.cliente.ClienteService;
+import com.lumina.backend.service.email.EmailService;
+import com.lumina.backend.service.usuario.GeradorSenhaService;
 import com.lumina.backend.service.usuario.UsuarioService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,13 +26,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -44,11 +50,19 @@ class AgendaCacheInvalidacaoCadastroTest {
     @Mock
     private UsuarioRepository usuarioRepository;
     @Mock
+    private PerfilRepository perfilRepository;
+    @Mock
+    private ConsultaRepository consultaRepository;
+    @Mock
     private AuthenticationManager authenticationManager;
     @Mock
     private GerenciadorTokenJwt gerenciadorTokenJwt;
     @Mock
     private PasswordEncoder passwordEncoder;
+    @Mock
+    private GeradorSenhaService geradorSenhaService;
+    @Mock
+    private EmailService emailService;
     @Mock
     private ClienteRepository clienteRepository;
     @Mock
@@ -58,7 +72,17 @@ class AgendaCacheInvalidacaoCadastroTest {
 
     private UsuarioService usuarioService() {
         UsuarioService service = new UsuarioService(
-                usuarioRepository, authenticationManager, gerenciadorTokenJwt, passwordEncoder);
+                usuarioRepository,
+                perfilRepository,
+                consultaRepository,
+                authenticationManager,
+                gerenciadorTokenJwt,
+                passwordEncoder,
+                geradorSenhaService,
+                emailService,
+                Clock.fixed(Instant.parse("2026-11-29T12:00:00Z"), ZoneId.of("America/Sao_Paulo")),
+                72L
+        );
         service.setAgendaCache(agendaCache);
         return service;
     }
@@ -73,7 +97,7 @@ class AgendaCacheInvalidacaoCadastroTest {
     void atualizarUsuarioInvalida() {
         when(usuarioRepository.findById(2L)).thenReturn(Optional.of(dentista()));
         when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
-        UsuarioRequest request = UsuarioRequest.builder()
+        UsuarioAtualizacaoRequest request = UsuarioAtualizacaoRequest.builder()
                 .nome("Dra. Ana Maria")
                 .build();
 
@@ -85,14 +109,31 @@ class AgendaCacheInvalidacaoCadastroTest {
     }
 
     @Test
-    @DisplayName("Ativar ou desativar usuario invalida a agenda inteira")
+    @DisplayName("Desativar usuario invalida a agenda inteira depois de salvar")
     void desativarUsuarioInvalida() {
         when(usuarioRepository.findById(2L)).thenReturn(Optional.of(dentista()));
+        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        usuarioService().deletar(false, 2L);
+        usuarioService().desativar(2L, "recepcao@lumina.com");
 
-        verify(usuarioRepository).logicalDelete(false, 2L);
-        verify(agendaCache).invalidarTudo();
+        InOrder ordem = inOrder(usuarioRepository, agendaCache);
+        ordem.verify(usuarioRepository).save(any(Usuario.class));
+        ordem.verify(agendaCache).invalidarTudo();
+    }
+
+    @Test
+    @DisplayName("Reativar usuario invalida a agenda inteira depois de salvar")
+    void reativarUsuarioInvalida() {
+        Usuario inativo = dentista();
+        inativo.setAtivo(false);
+        when(usuarioRepository.findById(2L)).thenReturn(Optional.of(inativo));
+        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        usuarioService().reativar(2L);
+
+        InOrder ordem = inOrder(usuarioRepository, agendaCache);
+        ordem.verify(usuarioRepository).save(any(Usuario.class));
+        ordem.verify(agendaCache).invalidarTudo();
     }
 
     @Test
@@ -100,7 +141,8 @@ class AgendaCacheInvalidacaoCadastroTest {
     void usuarioInexistenteNaoInvalida() {
         when(usuarioRepository.findById(9L)).thenReturn(Optional.empty());
 
-        assertThrows(EntidadeNaoEncontradaException.class, () -> usuarioService().deletar(false, 9L));
+        assertThrows(EntidadeNaoEncontradaException.class,
+                () -> usuarioService().desativar(9L, "recepcao@lumina.com"));
         verifyNoInteractions(agendaCache);
     }
 

@@ -28,6 +28,16 @@ WHERE u.idUsuario = :id
 
     Optional<Usuario> findByEmail(String username);
 
+    Optional<Usuario> findByEmailIgnoreCase(String email);
+
+    boolean existsByEmailIgnoreCase(String email);
+
+    boolean existsByCpf(String cpf);
+
+    boolean existsByEmailIgnoreCaseAndIdUsuarioNot(String email, Long idUsuario);
+
+    boolean existsByCpfAndIdUsuarioNot(String cpf, Long idUsuario);
+
     Page<Usuario> findByPerfil_IdPerfil(Integer idPerfil, Pageable pageable);
 
     Page<Usuario> findByNomeContainingIgnoreCase(String nome, Pageable pageable);
@@ -37,10 +47,18 @@ WHERE u.idUsuario = :id
     @Query("""
         SELECT u FROM Usuario u
         WHERE (:fkPerfil IS NULL OR u.perfil.idPerfil = :fkPerfil)
-          AND (:nome IS NULL OR LOWER(u.nome) LIKE LOWER(CONCAT('%', :nome, '%')))
+          AND (:ativo IS NULL OR u.ativo = :ativo)
+          AND (
+               :termoTexto IS NULL
+               OR LOWER(u.nome) LIKE LOWER(CONCAT('%', :termoTexto, '%'))
+               OR LOWER(u.email) LIKE LOWER(CONCAT('%', :termoTexto, '%'))
+               OR (:termoDigitos IS NOT NULL AND u.cpf LIKE CONCAT('%', :termoDigitos, '%'))
+          )
     """)
     Page<Usuario> buscarComFiltros(@Param("fkPerfil") Integer fkPerfil,
-                                   @Param("nome") String nome,
+                                   @Param("ativo") Boolean ativo,
+                                   @Param("termoTexto") String termoTexto,
+                                   @Param("termoDigitos") String termoDigitos,
                                    Pageable pageable);
 
     @Query("""

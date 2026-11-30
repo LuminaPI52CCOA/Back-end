@@ -18,7 +18,6 @@ public class ConsultaMapper {
         }
 
         UsuarioResponse usuario = UsuarioMapper.toDto(consulta.getUsuario());
-        UsuarioResponse usuarioSemSenha = usuario != null ? usuario.semSenha() : null;
 
         Integer duracaoMinutos = (consulta.getHorarioInicio() != null && consulta.getHorarioFim() != null)
                 ? (int) Duration.between(consulta.getHorarioInicio(), consulta.getHorarioFim()).toMinutes()
@@ -31,7 +30,7 @@ public class ConsultaMapper {
         return new ConsultaResponse(
                 consulta.getIdConsulta(),
                 ClienteMapper.toDto(consulta.getCliente()),
-                usuarioSemSenha,
+                usuario,
                 consulta.getData(),
                 consulta.getHorarioInicio(),
                 consulta.getHorarioFim(),

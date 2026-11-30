@@ -13,23 +13,25 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-
 
 public class AutenticacaoFilter extends OncePerRequestFilter {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AutenticacaoFilter.class);
 
     private final AutenticacaoService autenticacaoService;
-    private final com.lumina.backend.security.   GerenciadorTokenJwt jwtTokenManager;
+    private final GerenciadorTokenJwt jwtTokenManager;
 
-    public AutenticacaoFilter(AutenticacaoService autenticacaoService, com.lumina.backend.security.  GerenciadorTokenJwt jwtTokenManager) {
+    public AutenticacaoFilter(AutenticacaoService autenticacaoService, GerenciadorTokenJwt jwtTokenManager) {
         this.autenticacaoService = autenticacaoService;
         this.jwtTokenManager = jwtTokenManager;
     }
@@ -64,7 +66,7 @@ public class AutenticacaoFilter extends OncePerRequestFilter {
         }
 
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            registrarAutenticacaoNoContexto(request, username, jwtToken);
+            registrarAutenticacaoNoContexto(request, response, username, jwtToken);
         }
 
         filterChain.doFilter(request, response);
@@ -87,15 +89,41 @@ public class AutenticacaoFilter extends OncePerRequestFilter {
 
         return null;
     }
-    private void registrarAutenticacaoNoContexto(HttpServletRequest request, String username, String jwtToken) {
-        UserDetails userDetails = autenticacaoService.loadUserByUsername(username);
 
-        if (jwtTokenManager.validateToken(jwtToken, userDetails)) {
-            UsernamePasswordAuthenticationToken autenticacao = new UsernamePasswordAuthenticationToken(
-                    userDetails, null, userDetails.getAuthorities());
+    private void registrarAutenticacaoNoContexto(HttpServletRequest request,
+                                                 HttpServletResponse response,
+                                                 String username,
+                                                 String jwtToken) {
+        try {
+            UserDetails userDetails = autenticacaoService.loadUserByUsername(username);
 
-            autenticacao.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-            SecurityContextHolder.getContext().setAuthentication(autenticacao);
+            if (!userDetails.isEnabled()) {
+                LOGGER.warn("[AUTENTICACAO] Sessão invalidada para usuário desativado '{}'", username);
+                limparCookieAuth(request, response);
+                return;
+            }
+
+            if (jwtTokenManager.validateToken(jwtToken, userDetails)) {
+                UsernamePasswordAuthenticationToken autenticacao = new UsernamePasswordAuthenticationToken(
+                        userDetails, null, userDetails.getAuthorities());
+
+                autenticacao.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                SecurityContextHolder.getContext().setAuthentication(autenticacao);
+            }
+        } catch (UsernameNotFoundException e) {
+            LOGGER.warn("[AUTENTICACAO] Usuário '{}' não encontrado ao validar token", username);
+            limparCookieAuth(request, response);
         }
+    }
+
+    private void limparCookieAuth(HttpServletRequest request, HttpServletResponse response) {
+        ResponseCookie cookie = ResponseCookie.from(UsuarioController.COOKIE_NOME, "")
+                .httpOnly(true)
+                .secure(request.isSecure())
+                .sameSite("Strict")
+                .path("/")
+                .maxAge(0)
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 }
