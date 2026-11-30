@@ -19,7 +19,9 @@ import com.lumina.backend.repository.ConsultaRepository;
 import com.lumina.backend.repository.PerfilRepository;
 import com.lumina.backend.repository.UsuarioRepository;
 import com.lumina.backend.security.GerenciadorTokenJwt;
+import com.lumina.backend.service.consulta.AgendaCacheService;
 import com.lumina.backend.service.email.EmailService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -57,6 +59,13 @@ public class UsuarioService {
     private final EmailService emailService;
     private final Clock clock;
     private final long validadeSenhaTemporariaHoras;
+    private AgendaCacheService agendaCache = AgendaCacheService.desativado();
+
+    /** Cache da agenda: cada consulta cacheada leva junto os dados do dentista. */
+    @Autowired
+    public void setAgendaCache(AgendaCacheService agendaCache) {
+        this.agendaCache = agendaCache != null ? agendaCache : AgendaCacheService.desativado();
+    }
 
     public UsuarioService(UsuarioRepository usuarioRepository,
                           PerfilRepository perfilRepository,
@@ -194,6 +203,7 @@ public class UsuarioService {
         alvo.setAtivo(false);
         alvo.setDataDesativacao(LocalDateTime.now(clock));
         usuarioRepository.save(alvo);
+        agendaCache.invalidarTudo();
     }
 
     public void reativar(Long id) {
@@ -201,6 +211,7 @@ public class UsuarioService {
         alvo.setAtivo(true);
         alvo.setDataDesativacao(null);
         usuarioRepository.save(alvo);
+        agendaCache.invalidarTudo();
     }
 
     public UsuarioAcessoResponse reenviarAcesso(Long id) {
@@ -307,7 +318,9 @@ public class UsuarioService {
             existente.setCro(null);
         }
 
-        return usuarioRepository.save(existente);
+        Usuario salvo = usuarioRepository.save(existente);
+        agendaCache.invalidarTudo();
+        return salvo;
     }
 
     private Perfil buscarPerfilPermitido(Integer fkPerfil, Perfil perfilAtual) {
