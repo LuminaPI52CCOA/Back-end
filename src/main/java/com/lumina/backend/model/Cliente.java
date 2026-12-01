@@ -27,6 +27,9 @@ public class Cliente {
     private Character sexo;
     private String cep;
     private String enderecoResidencial;
+
+    @Column(name = "bairro")
+    private String bairro;
     private String email;
     private String numeroCelular;
 

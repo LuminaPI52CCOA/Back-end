@@ -55,6 +55,7 @@ public class AnamneseMapper {
         entidade.setDescricaoPressaoArterial(dto.descricaoPressaoArterial());
         entidade.setHistoricoDesmaioConvulsao(dto.historicoDesmaioConvulsao());
         entidade.setGestante(dto.gestante());
+        entidade.setHistoricoCarie(Boolean.TRUE.equals(dto.historicoCarie()));
     }
 
     public static AnamneseResponse toDto(Anamnese model) {
@@ -85,6 +86,7 @@ public class AnamneseMapper {
                     cliente.getFkEstadoCivil(),
                     cliente.getEnderecoResidencial(),
                     cliente.getCep(),
+                    cliente.getBairro(),
                     fkClienteIndicacao,
                     fkResponsavel,
                     cliente.getGrauParentescoResponsavel()
@@ -113,7 +115,8 @@ public class AnamneseMapper {
                 model.getPressaoArterialNormal(),
                 model.getDescricaoPressaoArterial(),
                 model.getHistoricoDesmaioConvulsao(),
-                model.getGestante()
+                model.getGestante(),
+                Boolean.TRUE.equals(model.getHistoricoCarie())
         );
     }
 

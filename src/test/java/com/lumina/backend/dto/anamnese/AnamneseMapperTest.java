@@ -46,6 +46,7 @@ class AnamneseMapperTest {
                 .dataAnamnese(LocalDate.of(2026, 10, 22))
                 .alergiaMedicamentos(true)
                 .descricaoAlergiaMedicamentos("Penicilina")
+                .historicoCarie(true)
                 .build();
 
         Anamnese entity = mapper.toEntity(request);
@@ -55,6 +56,25 @@ class AnamneseMapperTest {
         assertEquals(1L, entity.getFkCliente().getIdCliente());
         assertTrue(entity.getAlergiaMedicamentos());
         assertEquals("Penicilina", entity.getDescricaoAlergiaMedicamentos());
+        assertTrue(entity.getHistoricoCarie());
+    }
+
+    @Test
+    @DisplayName("Deve aplicar fallback false quando historicoCarie for nulo no Request")
+    void deveAplicarFallbackFalseParaHistoricoCarieNulo() {
+        Cliente cliente = new Cliente();
+        cliente.setIdCliente(1L);
+        when(repositorioCliente.getReferenceById(1L)).thenReturn(cliente);
+
+        AnamneseRequest request = AnamneseRequest.builder()
+                .idAnamnese(11L)
+                .fkCliente(1L)
+                .build();
+
+        Anamnese entity = mapper.toEntity(request);
+
+        assertNotNull(entity);
+        assertFalse(entity.getHistoricoCarie());
     }
 
     @Test
@@ -68,6 +88,7 @@ class AnamneseMapperTest {
         Cliente cliente = new Cliente();
         cliente.setIdCliente(1L);
         cliente.setNome("Ana");
+        cliente.setBairro("Vila Luzita");
         cliente.setClienteIndicacao(indicacao);
         cliente.setResponsavel(responsavel);
 
@@ -76,6 +97,7 @@ class AnamneseMapperTest {
         model.setFkCliente(cliente);
         model.setDataAnamnese(LocalDate.of(2026, 10, 22));
         model.setGestante(false);
+        model.setHistoricoCarie(true);
 
         List<AnamneseResponse> dtos = AnamneseMapper.toDto(List.of(model));
 
@@ -83,8 +105,10 @@ class AnamneseMapperTest {
         AnamneseResponse dto = dtos.get(0);
         assertEquals(10L, dto.idAnamnese());
         assertEquals("Ana", dto.anamneseCliente().nome());
+        assertEquals("Vila Luzita", dto.anamneseCliente().bairro());
         assertEquals(2, dto.anamneseCliente().fkClienteIndicacao());
         assertEquals(3, dto.anamneseCliente().fkResponsavel());
         assertFalse(dto.gestante());
+        assertTrue(dto.historicoCarie());
     }
 }

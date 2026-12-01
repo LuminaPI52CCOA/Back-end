@@ -33,6 +33,8 @@ public record ClienteResponse(
         String enderecoResidencial,
         @Schema(description = "CEP do cliente", example = "09090000", type = "string")
         String cep,
+        @Schema(description = "Bairro do cliente", example = "Vila Luzita", type = "string")
+        String bairro,
         @Schema(description = "ID do cliente que indicou", example = "2", type = "integer", format = "int32")
         Integer fkClienteIndicacao,
         @Schema(description = "ID do responsavel quando aplicavel", example = "3", type = "integer", format = "int32")
@@ -49,16 +51,26 @@ public record ClienteResponse(
     public ClienteResponse(Long idCliente, String nome, String cpf, String rg, LocalDate dataNascimento,
                            String numeroCelular, String email, Character sexo, String naturalidade,
                            String nacionalidade, Integer fkEstadoCivil, String enderecoResidencial, String cep,
+                           String bairro, Integer fkClienteIndicacao, Integer fkResponsavel,
+                           String grauParentescoResponsavel) {
+        this(idCliente, nome, cpf, rg, dataNascimento, numeroCelular, email, sexo, naturalidade, nacionalidade,
+                fkEstadoCivil, enderecoResidencial, cep, bairro, fkClienteIndicacao, fkResponsavel,
+                grauParentescoResponsavel, null, null, null);
+    }
+
+    public ClienteResponse(Long idCliente, String nome, String cpf, String rg, LocalDate dataNascimento,
+                           String numeroCelular, String email, Character sexo, String naturalidade,
+                           String nacionalidade, Integer fkEstadoCivil, String enderecoResidencial, String cep,
                            Integer fkClienteIndicacao, Integer fkResponsavel, String grauParentescoResponsavel) {
         this(idCliente, nome, cpf, rg, dataNascimento, numeroCelular, email, sexo, naturalidade, nacionalidade,
-                fkEstadoCivil, enderecoResidencial, cep, fkClienteIndicacao, fkResponsavel, grauParentescoResponsavel,
-                null, null, null);
+                fkEstadoCivil, enderecoResidencial, cep, null, fkClienteIndicacao, fkResponsavel,
+                grauParentescoResponsavel, null, null, null);
     }
 
     public ClienteResponse withEnriquecimento(String plano, List<String> convenios, LocalDate proximaConsulta) {
         return new ClienteResponse(
                 idCliente, nome, cpf, rg, dataNascimento, numeroCelular, email, sexo,
-                naturalidade, nacionalidade, fkEstadoCivil, enderecoResidencial, cep,
+                naturalidade, nacionalidade, fkEstadoCivil, enderecoResidencial, cep, bairro,
                 fkClienteIndicacao, fkResponsavel, grauParentescoResponsavel,
                 plano, convenios, proximaConsulta
         );

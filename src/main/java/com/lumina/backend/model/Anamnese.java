@@ -44,4 +44,7 @@ public class Anamnese {
     private String descricaoPressaoArterial;
     private Boolean historicoDesmaioConvulsao;
     private Boolean gestante;
+
+    @Column(name = "historico_carie")
+    private Boolean historicoCarie;
 }
