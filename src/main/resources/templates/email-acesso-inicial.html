@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <title>Acesso ao Sistema Lumina</title>
+</head>
+<body style="font-family: Arial, Helvetica, sans-serif; background-color: #f4f6f9; margin: 0; padding: 24px; color: #1f2937;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 580px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb;">
+    <tr>
+        <td style="background-color: #0f766e; padding: 20px 28px; color: #ffffff;">
+            <h1 style="margin: 0; font-size: 20px;">Lumina Odontológica</h1>
+            <p style="margin: 4px 0 0 0; font-size: 13px; opacity: 0.9;">Dados de acesso ao sistema</p>
+        </td>
+    </tr>
+    <tr>
+        <td style="padding: 28px;">
+            <p style="margin-top: 0;">Olá, <strong th:text="${nome}">Usuário</strong>!</p>
+            <p>Seu cadastro no sistema <strong>Lumina</strong> foi realizado pela recepção. Utilize os dados abaixo para fazer seu primeiro acesso:</p>
+
+            <div style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 16px; margin: 20px 0;">
+                <p style="margin: 0 0 8px 0;"><strong>E-mail de login:</strong> <span th:text="${email}">usuario@lumina.com</span></p>
+                <p style="margin: 0 0 8px 0;"><strong>Senha provisória:</strong> <code style="background-color: #eef2ff; padding: 2px 6px; border-radius: 4px; font-size: 15px;" th:text="${senhaProvisoria}">Tmp@123456</code></p>
+                <p style="margin: 0; font-size: 13px; color: #4b5563;">
+                    <strong>Validade:</strong> esta senha provisória expira em <span th:text="${validadeHoras}">72</span> horas
+                    (<span th:text="${expiraEmFormatado}">25/11/2026 17:00</span>).
+                </p>
+            </div>
+
+            <p style="margin-bottom: 24px;">
+                <a th:href="${loginUrl}" style="display: inline-block; background-color: #0f766e; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 6px; font-weight: bold;">
+                    Acessar o Lumina
+                </a>
+            </p>
+
+            <p style="font-size: 13px; color: #4b5563;">
+                Por segurança, ao realizar o primeiro login você será direcionado(a) obrigatoriamente para definir uma nova senha pessoal.
+            </p>
+            <p style="font-size: 12px; color: #6b7280; margin-bottom: 0;">
+                Caso o botão acima não funcione, acesse: <span th:text="${loginUrl}">http://localhost:5173/login</span>
+            </p>
+        </td>
+    </tr>
+</table>
+</body>
+</html>

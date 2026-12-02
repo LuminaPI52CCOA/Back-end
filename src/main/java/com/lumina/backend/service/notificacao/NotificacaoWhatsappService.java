@@ -2,7 +2,7 @@ package com.lumina.backend.service.notificacao;
 
 import com.lumina.backend.dto.notificacao.ConfirmacaoConsultaResponse;
 import com.lumina.backend.dto.notificacao.NotificacaoWhatsappResponse;
-import com.lumina.backend.exception.EntidadeNaoEncontrada;
+import com.lumina.backend.exception.EntidadeNaoEncontradaException;
 import com.lumina.backend.model.Cliente;
 import com.lumina.backend.model.Consulta;
 import com.lumina.backend.model.NotificacaoWhatsapp;
@@ -10,6 +10,8 @@ import com.lumina.backend.model.Usuario;
 import com.lumina.backend.repository.ConsultaRepository;
 import com.lumina.backend.repository.NotificacaoWhatsappRepository;
 import com.lumina.backend.repository.UsuarioRepository;
+import com.lumina.backend.service.consulta.AgendaCacheService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -35,11 +37,23 @@ public class NotificacaoWhatsappService {
     private final ConsultaRepository consultaRepository;
     private final UsuarioRepository usuarioRepository;
     private final String appPublicUrl;
+    private final AgendaCacheService agendaCache;
 
     public NotificacaoWhatsappService(NotificacaoWhatsappRepository notificacaoWhatsappRepository,
                                       ConsultaRepository consultaRepository,
                                       UsuarioRepository usuarioRepository,
-                                      @Value("${app.public-url:http://localhost:5173}") String appPublicUrl) {
+                                      String appPublicUrl) {
+        this(notificacaoWhatsappRepository, consultaRepository, usuarioRepository, appPublicUrl,
+                AgendaCacheService.desativado());
+    }
+
+    @Autowired
+    public NotificacaoWhatsappService(NotificacaoWhatsappRepository notificacaoWhatsappRepository,
+                                      ConsultaRepository consultaRepository,
+                                      UsuarioRepository usuarioRepository,
+                                      @Value("${app.public-url:http://localhost:5173}") String appPublicUrl,
+                                      AgendaCacheService agendaCache) {
+        this.agendaCache = agendaCache;
         this.notificacaoWhatsappRepository = notificacaoWhatsappRepository;
         this.consultaRepository = consultaRepository;
         this.usuarioRepository = usuarioRepository;
@@ -67,7 +81,7 @@ public class NotificacaoWhatsappService {
     @Transactional
     public NotificacaoWhatsappResponse marcarComoDisparado(Long idNotificacao, Long idUsuarioDisparo) {
         NotificacaoWhatsapp notificacao = notificacaoWhatsappRepository.findById(idNotificacao)
-                .orElseThrow(() -> new EntidadeNaoEncontrada("Notificação WhatsApp não encontrada"));
+                .orElseThrow(() -> new EntidadeNaoEncontradaException("Notificação WhatsApp não encontrada"));
 
         if (NotificacaoWhatsapp.STATUS_CANCELADO.equalsIgnoreCase(notificacao.getStatus())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Não é possível disparar uma notificação cancelada.");
@@ -92,11 +106,11 @@ public class NotificacaoWhatsappService {
     @Transactional
     public ConfirmacaoConsultaResponse confirmarConsultaPorToken(String token) {
         NotificacaoWhatsapp notificacao = notificacaoWhatsappRepository.findByTokenConfirmacao(token)
-                .orElseThrow(() -> new EntidadeNaoEncontrada("Token de confirmação não encontrado."));
+                .orElseThrow(() -> new EntidadeNaoEncontradaException("Token de confirmação não encontrado."));
 
         Consulta consulta = notificacao.getConsulta();
         if (consulta == null) {
-            throw new EntidadeNaoEncontrada("Consulta vinculada ao token não encontrada.");
+            throw new EntidadeNaoEncontradaException("Consulta vinculada ao token não encontrada.");
         }
 
         if (NotificacaoWhatsapp.STATUS_CANCELADO.equalsIgnoreCase(notificacao.getStatus())
@@ -135,6 +149,8 @@ public class NotificacaoWhatsappService {
 
         consulta.setStatus("CONFIRMADA");
         consultaRepository.save(consulta);
+        // A confirmacao pelo link muda o status exibido na agenda.
+        agendaCache.invalidar(consulta.getData());
 
         notificacao.setConfirmadoEm(agora);
         notificacaoWhatsappRepository.save(notificacao);

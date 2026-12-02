@@ -114,6 +114,18 @@ public interface ConsultaRepository extends JpaRepository<Consulta, Long> {
     );
 
     @Query("""
+        SELECT COUNT(c) FROM Consulta c
+        WHERE c.usuario.idUsuario = :idUsuario
+          AND (c.data > :dataAtual OR (c.data = :dataAtual AND c.horarioInicio >= :horarioAtual))
+          AND (c.status IS NULL OR UPPER(c.status) NOT IN ('CANCELADA', 'CANCELADO', 'FINALIZADA', 'CONCLUIDA'))
+    """)
+    long countConsultasFuturasAtivasPorDentista(
+            @Param("idUsuario") Long idUsuario,
+            @Param("dataAtual") LocalDate dataAtual,
+            @Param("horarioAtual") LocalTime horarioAtual
+    );
+
+    @Query("""
         SELECT c FROM Consulta c
         WHERE c.data = :dataAlvo
           AND (c.status IS NULL OR UPPER(c.status) NOT IN ('CANCELADA', 'CANCELADO', 'FINALIZADA', 'CONCLUIDA'))

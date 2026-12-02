@@ -1,20 +1,32 @@
 package com.lumina.backend.service.usuario;
 
-import com.lumina.backend.dto.usuario.UsuarioRequest;
+import com.lumina.backend.dto.usuario.DesativacaoPreviewResponse;
+import com.lumina.backend.dto.usuario.RedefinirSenhaPrimeiroAcessoRequest;
+import com.lumina.backend.dto.usuario.UsuarioAcessoResponse;
+import com.lumina.backend.dto.usuario.UsuarioAtualizacaoRequest;
+import com.lumina.backend.dto.usuario.UsuarioCadastroRequest;
+import com.lumina.backend.dto.usuario.UsuarioSessaoDto;
 import com.lumina.backend.dto.usuario.UsuarioTokenDto;
-import com.lumina.backend.exception.EntidadeNaoEncontrada;
+import com.lumina.backend.exception.CpfDuplicadoException;
+import com.lumina.backend.exception.EmailDuplicadoException;
+import com.lumina.backend.exception.EntidadeNaoEncontradaException;
+import com.lumina.backend.exception.RegraNegocioException;
+import com.lumina.backend.exception.SenhaProvisoriaExpiradaException;
+import com.lumina.backend.model.Perfil;
 import com.lumina.backend.model.Usuario;
+import com.lumina.backend.repository.ConsultaRepository;
+import com.lumina.backend.repository.PerfilRepository;
 import com.lumina.backend.repository.UsuarioRepository;
-import com.lumina.backend.service.Usuario.UsuarioService;
-import com.lumina.backend.swagger.GerenciadorTokenJwt;
-import org.junit.jupiter.api.*;
+import com.lumina.backend.security.GerenciadorTokenJwt;
+import com.lumina.backend.service.email.EmailService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.*;
-
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import static org.mockito.Mockito.*;
-
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -24,242 +36,391 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 public class UsuarioServiceTest {
 
+    private static final ZoneId ZONA = ZoneId.of("America/Sao_Paulo");
+    private static final Clock RELOGIO_FIXO = Clock.fixed(
+            ZonedDateTime.of(2026, 11, 22, 10, 0, 0, 0, ZONA).toInstant(), ZONA);
+
     @Mock
     UsuarioRepository usuarioRepository;
+    @Mock
+    PerfilRepository perfilRepository;
+    @Mock
+    ConsultaRepository consultaRepository;
     @Mock
     AuthenticationManager authenticationManager;
     @Mock
     GerenciadorTokenJwt gerenciadorTokenJwt;
     @Mock
     PasswordEncoder passwordEncoder;
-    @InjectMocks
+    @Mock
+    GeradorSenhaService geradorSenhaService;
+    @Mock
+    EmailService emailService;
+
     UsuarioService usuarioService;
 
-    private Usuario criarUsuario(Long id, String email) {
-        return new Usuario(id, "Ana", "123.456.789-00", email, "senha123", new com.lumina.backend.model.Perfil(1, "ADMIN"), "CRO-123", true);
+    @BeforeEach
+    void setUp() {
+        usuarioService = new UsuarioService(
+                usuarioRepository,
+                perfilRepository,
+                consultaRepository,
+                authenticationManager,
+                gerenciadorTokenJwt,
+                passwordEncoder,
+                geradorSenhaService,
+                emailService,
+                RELOGIO_FIXO,
+                72L
+        );
+    }
+
+    @AfterEach
+    void limparContextoDeSeguranca() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private Usuario criarUsuarioModel(Long id, String email) {
+        return new Usuario(id, "Ana", "52998224725", email, "hashAtual",
+                new Perfil(2, "Dentista"), "SP-CD-123", true);
     }
 
     @Nested
-    class TesteListar{
+    class TesteUsuarioService {
 
         @Test
-        @DisplayName("1.1 Deve retornar todos os usuários")
-        void deveRetornarTodosOsUsuarios(){
-            List<Usuario>  usuariosEsperados =List.of(new Usuario());
-            when(usuarioRepository.findAll()).thenReturn(usuariosEsperados);
+        @DisplayName("1.1 Deve cadastrar dentista gerando senha provisória, hash, primeiroAcesso=true e enviando e-mail")
+        void deveCadastrarDentistaComSucesso() {
+            UsuarioCadastroRequest request = UsuarioCadastroRequest.builder()
+                    .nome("Dra. Ana")
+                    .cpf("529.982.247-25")
+                    .email("ANA@Lumina.com")
+                    .fkPerfil(2)
+                    .cro("SP-CD-999")
+                    .build();
 
-            List<com.lumina.backend.domain.usuario.Usuario> usuarios = usuarioService.listar();
+            when(usuarioRepository.existsByEmailIgnoreCase("ana@lumina.com")).thenReturn(false);
+            when(usuarioRepository.existsByCpf("52998224725")).thenReturn(false);
+            when(perfilRepository.findById(2)).thenReturn(Optional.of(new Perfil(2, "Dentista")));
+            when(geradorSenhaService.gerarSenhaProvisoria()).thenReturn("Tmp@123456Ab");
+            when(passwordEncoder.encode("Tmp@123456Ab")).thenReturn("hashProvisorio");
+            when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> {
+                Usuario u = inv.getArgument(0);
+                u.setIdUsuario(10L);
+                return u;
+            });
+            when(emailService.enviarAcessoProvisorio(
+                    eq("ana@lumina.com"), eq("Dra. Ana"), eq("Tmp@123456Ab"),
+                    eq(LocalDateTime.of(2026, 11, 25, 10, 0))))
+                    .thenReturn(true);
 
-            Assertions.assertEquals(usuariosEsperados.size(),usuarios.size());
-            Mockito.verify(usuarioRepository,Mockito.times(1)).findAll();
+            UsuarioAcessoResponse resp = usuarioService.cadastrar(request);
 
+            assertThat(resp.idUsuario()).isEqualTo(10L);
+            assertThat(resp.email()).isEqualTo("ana@lumina.com");
+            assertThat(resp.cpf()).isEqualTo("52998224725");
+            assertThat(resp.cpfMascarado()).isEqualTo("***.982.247-**");
+            assertThat(resp.ativo()).isTrue();
+            assertThat(resp.primeiroAcesso()).isTrue();
+            assertThat(resp.emailEnviado()).isTrue();
+            assertThat(resp.avisoEmail()).isNull();
         }
 
         @Test
-        @DisplayName("1.1.1 Deve retornar página de usuários filtrada por perfil")
-        void deveRetornarPaginaDeUsuariosPorPerfil() {
-            Usuario u1 = criarUsuario(1L, "ana@email.com");
+        @DisplayName("1.2 Deve cadastrar recepcionista descartando CRO e manter cadastro mesmo se e-mail falhar (RN04/RN10)")
+        void deveCadastrarRecepcionistaSemCroETratarFalhaEmail() {
+            UsuarioCadastroRequest request = UsuarioCadastroRequest.builder()
+                    .nome("Carlos")
+                    .cpf("11144477735")
+                    .email("carlos@lumina.com")
+                    .fkPerfil(3)
+                    .cro("N/A")
+                    .build();
+
+            when(usuarioRepository.existsByEmailIgnoreCase("carlos@lumina.com")).thenReturn(false);
+            when(usuarioRepository.existsByCpf("11144477735")).thenReturn(false);
+            when(perfilRepository.findById(3)).thenReturn(Optional.of(new Perfil(3, "Recepcionista")));
+            when(geradorSenhaService.gerarSenhaProvisoria()).thenReturn("Tmp@123456Ab");
+            when(passwordEncoder.encode("Tmp@123456Ab")).thenReturn("hash");
+            when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> {
+                Usuario u = inv.getArgument(0);
+                u.setIdUsuario(11L);
+                return u;
+            });
+            when(emailService.enviarAcessoProvisorio(any(), any(), any(), any())).thenReturn(false);
+
+            UsuarioAcessoResponse resp = usuarioService.cadastrar(request);
+
+            assertThat(resp.cro()).isNull();
+            assertThat(resp.emailEnviado()).isFalse();
+            assertThat(resp.avisoEmail()).contains("não foi possível enviar o e-mail");
+            verify(usuarioRepository).save(argThat(u -> u.getCro() == null && u.isPrimeiroAcesso()));
+        }
+
+        @Test
+        @DisplayName("1.3 Deve rejeitar cadastro de dentista sem CRO ou com placeholder")
+        void deveRejeitarDentistaSemCro() {
+            UsuarioCadastroRequest request = UsuarioCadastroRequest.builder()
+                    .nome("Dra. Ana")
+                    .cpf("52998224725")
+                    .email("ana@lumina.com")
+                    .fkPerfil(2)
+                    .cro("N/A")
+                    .build();
+
+            when(usuarioRepository.existsByEmailIgnoreCase("ana@lumina.com")).thenReturn(false);
+            when(usuarioRepository.existsByCpf("52998224725")).thenReturn(false);
+            when(perfilRepository.findById(2)).thenReturn(Optional.of(new Perfil(2, "Dentista")));
+
+            RegraNegocioException ex = assertThrows(RegraNegocioException.class,
+                    () -> usuarioService.cadastrar(request));
+            assertThat(ex.getMessage()).isEqualTo("CRO é obrigatório para dentistas");
+            verify(usuarioRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("1.4 Deve rejeitar cadastro de perfil Admin ou duplicidade de e-mail/CPF")
+        void deveRejeitarDuplicidadeEPerfilAdmin() {
+            UsuarioCadastroRequest reqEmailDup = UsuarioCadastroRequest.builder()
+                    .nome("Ana").cpf("52998224725").email("ana@lumina.com").fkPerfil(2).cro("SP-1").build();
+            when(usuarioRepository.existsByEmailIgnoreCase("ana@lumina.com")).thenReturn(true);
+            assertThrows(EmailDuplicadoException.class, () -> usuarioService.cadastrar(reqEmailDup));
+
+            when(usuarioRepository.existsByEmailIgnoreCase("ana@lumina.com")).thenReturn(false);
+            when(usuarioRepository.existsByCpf("52998224725")).thenReturn(true);
+            assertThrows(CpfDuplicadoException.class, () -> usuarioService.cadastrar(reqEmailDup));
+
+            UsuarioCadastroRequest reqAdmin = UsuarioCadastroRequest.builder()
+                    .nome("Admin").cpf("52998224725").email("adm@lumina.com").fkPerfil(1).build();
+            when(usuarioRepository.existsByEmailIgnoreCase("adm@lumina.com")).thenReturn(false);
+            when(usuarioRepository.existsByCpf("52998224725")).thenReturn(false);
+            when(perfilRepository.findById(1)).thenReturn(Optional.of(new Perfil(1, "Admin")));
+            assertThrows(RegraNegocioException.class, () -> usuarioService.cadastrar(reqAdmin));
+        }
+
+        @Test
+        @DisplayName("1.5 Deve listar usuários com filtros de perfil, status e termo (texto + dígitos)")
+        void deveRetornarPaginaDeUsuariosComFiltros() {
             Pageable pageable = PageRequest.of(0, 6, Sort.by(Sort.Direction.ASC, "nome"));
-            Page<Usuario> pageModels = new PageImpl<>(List.of(u1), pageable, 1);
+            Page<Usuario> pagina = new PageImpl<>(List.of(criarUsuarioModel(1L, "ana@email.com")), pageable, 1);
+            when(usuarioRepository.buscarComFiltros(2, true, "529.982", "529982", pageable)).thenReturn(pagina);
 
-            when(usuarioRepository.findByPerfil_IdPerfil(2, pageable)).thenReturn(pageModels);
+            Page<Usuario> resultado = usuarioService.listarPaginado(2, null, " 529.982 ", true, PageRequest.of(0, 6));
 
-            Page<com.lumina.backend.domain.usuario.Usuario> resultado = usuarioService.listarPaginado(2, null, pageable);
-
-            Assertions.assertEquals(1, resultado.getTotalElements());
-            Mockito.verify(usuarioRepository, Mockito.times(1)).findByPerfil_IdPerfil(2, pageable);
+            assertThat(resultado.getTotalElements()).isEqualTo(1);
+            verify(usuarioRepository).buscarComFiltros(2, true, "529.982", "529982", pageable);
         }
 
         @Test
-        @DisplayName("1.2 Deve retornar o usuário sempre que a credencial seja válida")
+        @DisplayName("1.6 Deve autenticar e retornar primeiroAcesso no token DTO")
         void deveRetornarTokenQuandoCredenciaisValidas() {
-
-            Usuario usuario = criarUsuario(1L, "ana@email.com");
-
+            Usuario usuario = criarUsuarioModel(1L, "ana@email.com");
+            usuario.setPrimeiroAcesso(true);
             Authentication authMock = mock(Authentication.class);
 
             when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                     .thenReturn(authMock);
-
-            when(usuarioRepository.findByEmail("ana@email.com"))
-                    .thenReturn(Optional.of(usuario));
-
-            when(gerenciadorTokenJwt.generateToken(authMock))
-                    .thenReturn("token.jwt.mockado");
+            when(usuarioRepository.findByEmailIgnoreCase("ana@email.com")).thenReturn(Optional.of(usuario));
+            when(gerenciadorTokenJwt.generateToken(authMock)).thenReturn("token.jwt.mockado");
 
             UsuarioTokenDto resultado = usuarioService.autenticar(usuario);
 
             assertThat(resultado).isNotNull();
-            assertThat(resultado.getToken()).isEqualTo("token.jwt.mockado");
-            assertThat(resultado.getEmail()).isEqualTo("ana@email.com");
-
-            verify(authenticationManager).authenticate(any(UsernamePasswordAuthenticationToken.class));
-            verify(usuarioRepository).findByEmail("ana@email.com");
-            verify(gerenciadorTokenJwt).generateToken(authMock);
+            assertThat(resultado.token()).isEqualTo("token.jwt.mockado");
+            assertThat(resultado.email()).isEqualTo("ana@email.com");
+            assertThat(resultado.primeiroAcesso()).isTrue();
         }
 
-
         @Test
-        @DisplayName("1.3 Deve lançar uma excecão caso o email não estja cadastrado")
-        void deveLancarExcecaoQuandoEmailNaoCadastrado() {
-
-            Usuario usuario = criarUsuario(1L, "naocadastrado@email.com");
-
+        @DisplayName("1.7 Deve lançar exceção caso e-mail não cadastrado ou senha inválida na autenticação")
+        void deveFalharAutenticacaoInvalida() {
+            Usuario usuario = criarUsuarioModel(1L, "naocadastrado@email.com");
             Authentication authMock = mock(Authentication.class);
 
             when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                     .thenReturn(authMock);
-
-            when(usuarioRepository.findByEmail("naocadastrado@email.com"))
-                    .thenReturn(Optional.empty());
+            when(usuarioRepository.findByEmailIgnoreCase("naocadastrado@email.com")).thenReturn(Optional.empty());
 
             ResponseStatusException excecao = assertThrows(
                     ResponseStatusException.class,
                     () -> usuarioService.autenticar(usuario)
             );
-
             assertThat(excecao.getStatusCode().value()).isEqualTo(404);
-
-            verify(gerenciadorTokenJwt, never()).generateToken(any());
-        }
-
-
-        @Test
-        @DisplayName("1.4 Deve lançar uma exceção sempre que a senha for inválida")
-        void deveLancarExcecaoQuandoSenhaInvalida() {
-
-            Usuario usuario = new Usuario();
-
 
             when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                     .thenThrow(new BadCredentialsException("Credenciais inválidas"));
-
-            assertThrows(
-                    BadCredentialsException.class,
-                    () -> usuarioService.autenticar(usuario)
-            );
-
-            verify(usuarioRepository, never()).findByEmail(any());
-            verify(gerenciadorTokenJwt, never()).generateToken(any());
+            assertThrows(BadCredentialsException.class, () -> usuarioService.autenticar(new Usuario()));
         }
 
         @Test
-        @DisplayName("1.5 Deve deletar o usuário quando ele existir")
-        void deveDeletarUsuarioQuandoIdExistir() {
+        @DisplayName("1.8 Deve desativar logicamente preenchendo dataDesativacao e impedir auto-desativação")
+        void deveDesativarEBloquearAutoDesativacao() {
+            Usuario alvo = criarUsuarioModel(1L, "ana@email.com");
+            when(usuarioRepository.findById(1L)).thenReturn(Optional.of(alvo));
 
-            Usuario usuario = new Usuario();
-
-            when(usuarioRepository.findById(1L)).thenReturn(Optional.of(usuario));
-            when(usuarioRepository.logicalDelete(false, 1L)).thenReturn(1); // 1 = linha afetada no banco
-
-            usuarioService.deletar(false, 1L);
-
-            verify(usuarioRepository).findById(1L);
-            verify(usuarioRepository).logicalDelete(false, 1L);
-        }
-
-        @Test
-        @DisplayName("1.6 Deve lançar exceção quanod tentar deletar um usuário que não existe")
-        void deveLancarExcecaoAoDeletarQuandoIdNaoExistir() {
-
-            when(usuarioRepository.findById(99L)).thenReturn(Optional.empty());
-
-            EntidadeNaoEncontrada excecao = assertThrows(
-                    EntidadeNaoEncontrada.class,
-                    () -> usuarioService.deletar(false, 99L)
-            );
-
-            assertThat(excecao.getMessage()).contains("99");
-
-            verify(usuarioRepository, never()).logicalDelete(any(), any());
-        }
-
-        @Test
-        @DisplayName("1.7 Deve atualizar o usuário quando o id existir")
-        void deveAtualizarUsuarioQuandoIdExistir() {
-
-            Usuario usuario = criarUsuario(1L, "ana@email.com");
-            UsuarioRequest request = new UsuarioRequest();
-            request.setNome("Ana Maria");
-
-            when(usuarioRepository.findById(1L)).thenReturn(Optional.of(usuario));
-            when(usuarioRepository.save(any(Usuario.class))).thenReturn(usuario);
-
-            com.lumina.backend.domain.usuario.Usuario resultado = usuarioService.atualizar(request, 1L);
-
-            assertThat(resultado).isNotNull();
-            verify(usuarioRepository).findById(1L);
-            verify(usuarioRepository).save(any(Usuario.class));
-        }
-
-        @Test
-        @DisplayName("1.8 Deve lançar uma exceção quinado atualizar um id que não existe")
-        void deveLancarExcecaoAoAtualizarQuandoIdNaoExistir() {
-            UsuarioRequest request = new UsuarioRequest();
-
-            when(usuarioRepository.findById(99L)).thenReturn(Optional.empty());
-
-            EntidadeNaoEncontrada excecao = assertThrows(
-                    EntidadeNaoEncontrada.class,
-                    () -> usuarioService.atualizar(request, 99L)
-            );
-
-            assertThat(excecao.getMessage()).contains("99");
-
+            assertThrows(RegraNegocioException.class,
+                    () -> usuarioService.desativar(1L, "ANA@email.com"));
             verify(usuarioRepository, never()).save(any());
+
+            usuarioService.desativar(1L, "recepcao@lumina.com");
+            assertThat(alvo.getAtivo()).isFalse();
+            assertThat(alvo.getDataDesativacao()).isEqualTo(LocalDateTime.of(2026, 11, 22, 10, 0));
+            verify(usuarioRepository).save(alvo);
         }
 
         @Test
-        @DisplayName("1.9 Deve salvar e retornar o usuário")
-        void deveSalvarUsuario() {
-            Usuario usuario = criarUsuario(1L, "ana@email.com");
-            when(usuarioRepository.save(any(Usuario.class))).thenReturn(usuario);
+        @DisplayName("1.9 Deve consultar preview de consultas futuras para dentista e reativar usuário")
+        void deveObterPreviewDesativacaoEReativar() {
+            Usuario dentista = criarUsuarioModel(2L, "dent@lumina.com");
+            dentista.setAtivo(false);
+            dentista.setDataDesativacao(LocalDateTime.of(2026, 11, 20, 9, 0));
 
-            com.lumina.backend.domain.usuario.Usuario resultado = usuarioService.salvar(com.lumina.backend.domain.usuario.Usuario.criar(
-                new com.lumina.backend.domain.usuario.UsuarioCommand(
-                    usuario.getNome(), usuario.getCpf(), usuario.getEmail(), usuario.getSenha(), usuario.getPerfil() != null ? usuario.getPerfil().getIdPerfil() : null, usuario.getCro(), usuario.getAtivo()
-                )
-            ));
+            when(usuarioRepository.findById(2L)).thenReturn(Optional.of(dentista));
+            when(consultaRepository.countConsultasFuturasAtivasPorDentista(
+                    eq(2L), eq(LocalDateTime.now(RELOGIO_FIXO).toLocalDate()),
+                    eq(LocalDateTime.now(RELOGIO_FIXO).toLocalTime())))
+                    .thenReturn(4L);
 
-            assertThat(resultado).isNotNull();
-            verify(usuarioRepository).save(any(Usuario.class));
+            DesativacaoPreviewResponse preview = usuarioService.obterPreviewDesativacao(2L);
+            assertThat(preview.consultasFuturas()).isEqualTo(4L);
+
+            usuarioService.reativar(2L);
+            assertThat(dentista.getAtivo()).isTrue();
+            assertThat(dentista.getDataDesativacao()).isNull();
+            verify(usuarioRepository).save(dentista);
         }
 
         @Test
-        @DisplayName("1.10 Deve retornar o usuário quando o id existir")
-        void deveBuscarUsuarioPorId() {
-            Usuario usuario = criarUsuario(1L, "ana@email.com");
-            when(usuarioRepository.findById(1L)).thenReturn(Optional.of(usuario));
+        @DisplayName("1.10 Deve reenviar acesso gerando nova senha provisória e validando status")
+        void deveReenviarAcesso() {
+            Usuario pendente = criarUsuarioModel(3L, "novo@lumina.com");
+            pendente.setPrimeiroAcesso(true);
+            pendente.setSenha("hashAntigo");
 
-            Optional<com.lumina.backend.domain.usuario.Usuario> resultado = usuarioService.buscarPorId(1L);
+            when(usuarioRepository.findById(3L)).thenReturn(Optional.of(pendente));
+            when(geradorSenhaService.gerarSenhaProvisoria()).thenReturn("NovaTmp@1234");
+            when(passwordEncoder.encode("NovaTmp@1234")).thenReturn("hashNovo");
+            when(usuarioRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            when(emailService.enviarAcessoProvisorio(any(), any(), eq("NovaTmp@1234"), any())).thenReturn(true);
 
-            assertThat(resultado).isPresent();
-            assertThat(resultado.get().getEmail()).isEqualTo("ana@email.com");
-            verify(usuarioRepository).findById(1L);
+            UsuarioAcessoResponse resp = usuarioService.reenviarAcesso(3L);
+            assertThat(resp.emailEnviado()).isTrue();
+            assertThat(pendente.getSenha()).isEqualTo("hashNovo");
+            assertThat(pendente.getSenhaTemporariaExpiraEm()).isEqualTo(LocalDateTime.of(2026, 11, 25, 10, 0));
+
+            pendente.setPrimeiroAcesso(false);
+            assertThrows(RegraNegocioException.class, () -> usuarioService.reenviarAcesso(3L));
+
+            pendente.setAtivo(false);
+            assertThrows(RegraNegocioException.class, () -> usuarioService.reenviarAcesso(3L));
         }
 
         @Test
-        @DisplayName("1.11 Deve retornar optional vazio quando o id não existir")
-        void deveLancarExcecaoQuandoBuscarIdInexistente() {
+        @DisplayName("1.11 Deve redefinir senha no primeiro acesso validando atual, expiração, política e diferença")
+        void deveRedefinirSenhaPrimeiroAcesso() {
+            Usuario usuario = criarUsuarioModel(4L, "novo@lumina.com");
+            usuario.setPrimeiroAcesso(true);
+            usuario.setSenha("hashProvisorio");
+            usuario.setSenhaTemporariaExpiraEm(LocalDateTime.of(2026, 11, 25, 10, 0));
+
+            when(usuarioRepository.findByEmailIgnoreCase("novo@lumina.com")).thenReturn(Optional.of(usuario));
+            when(passwordEncoder.matches("Tmp@123456Ab", "hashProvisorio")).thenReturn(true);
+            when(passwordEncoder.matches("Definitiva@2026", "hashProvisorio")).thenReturn(false);
+            when(passwordEncoder.encode("Definitiva@2026")).thenReturn("hashDefinitivo");
+            when(usuarioRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+            RedefinirSenhaPrimeiroAcessoRequest req = new RedefinirSenhaPrimeiroAcessoRequest(
+                    "Tmp@123456Ab", "Definitiva@2026", "Definitiva@2026");
+
+            UsuarioSessaoDto sessao = usuarioService.redefinirSenhaPrimeiroAcesso("novo@lumina.com", req);
+
+            assertThat(sessao.primeiroAcesso()).isFalse();
+            assertThat(usuario.getSenha()).isEqualTo("hashDefinitivo");
+            assertThat(usuario.getSenhaTemporariaExpiraEm()).isNull();
+            verify(geradorSenhaService).validarPoliticaSenha("Definitiva@2026");
+        }
+
+        @Test
+        @DisplayName("1.12 Deve rejeitar troca de primeiro acesso se expirada, senha igual à provisória ou confirmação divergente")
+        void deveRejeitarTrocaPrimeiroAcessoInvalida() {
+            Usuario usuario = criarUsuarioModel(4L, "novo@lumina.com");
+            usuario.setPrimeiroAcesso(true);
+            usuario.setSenha("hashProvisorio");
+            usuario.setSenhaTemporariaExpiraEm(LocalDateTime.of(2026, 11, 22, 9, 0));
+
+            when(usuarioRepository.findByEmailIgnoreCase("novo@lumina.com")).thenReturn(Optional.of(usuario));
+
+            RedefinirSenhaPrimeiroAcessoRequest req = new RedefinirSenhaPrimeiroAcessoRequest(
+                    "Tmp@123", "Nova@1234", "Nova@1234");
+            assertThrows(SenhaProvisoriaExpiradaException.class,
+                    () -> usuarioService.redefinirSenhaPrimeiroAcesso("novo@lumina.com", req));
+
+            usuario.setSenhaTemporariaExpiraEm(LocalDateTime.of(2026, 11, 25, 10, 0));
+            when(passwordEncoder.matches("Tmp@123", "hashProvisorio")).thenReturn(true);
+            assertThrows(RegraNegocioException.class,
+                    () -> usuarioService.redefinirSenhaPrimeiroAcesso("novo@lumina.com",
+                            new RedefinirSenhaPrimeiroAcessoRequest("Tmp@123", "Nova@1234", "Diferente@1234")));
+
+            when(passwordEncoder.matches("Tmp@123", "hashProvisorio")).thenReturn(true);
+            assertThrows(RegraNegocioException.class,
+                    () -> usuarioService.redefinirSenhaPrimeiroAcesso("novo@lumina.com",
+                            new RedefinirSenhaPrimeiroAcessoRequest("Tmp@123", "Tmp@123", "Tmp@123")));
+        }
+
+        @Test
+        @DisplayName("1.13 Deve atualizar dados cadastrais sem alterar senha ou status ativo")
+        void deveAtualizarUsuarioSemAlterarSenhaOuStatus() {
+            Usuario existente = criarUsuarioModel(1L, "ana@email.com");
+            existente.setAtivo(true);
+            existente.setPrimeiroAcesso(true);
+
+            when(usuarioRepository.findById(1L)).thenReturn(Optional.of(existente));
+            when(usuarioRepository.existsByEmailIgnoreCaseAndIdUsuarioNot("ana.nova@email.com", 1L)).thenReturn(false);
+            when(usuarioRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+            UsuarioAtualizacaoRequest request = UsuarioAtualizacaoRequest.builder()
+                    .nome("Ana Maria")
+                    .email("ANA.NOVA@email.com")
+                    .build();
+
+            Usuario resultado = usuarioService.atualizar(request, 1L);
+
+            assertThat(resultado.getNome()).isEqualTo("Ana Maria");
+            assertThat(resultado.getEmail()).isEqualTo("ana.nova@email.com");
+            assertThat(resultado.getSenha()).isEqualTo("hashAtual");
+            assertThat(resultado.getAtivo()).isTrue();
+            assertThat(resultado.isPrimeiroAcesso()).isTrue();
+            verify(passwordEncoder, never()).encode(any());
+        }
+
+        @Test
+        @DisplayName("1.14 Deve lançar exceção quando atualizar ou buscar ID inexistente")
+        void deveTratarIdInexistente() {
             when(usuarioRepository.findById(99L)).thenReturn(Optional.empty());
 
-            Optional<com.lumina.backend.domain.usuario.Usuario> resultado = usuarioService.buscarPorId(99L);
-
-            assertThat(resultado).isEmpty();
-            verify(usuarioRepository).findById(99L);
+            assertThrows(EntidadeNaoEncontradaException.class,
+                    () -> usuarioService.atualizar(UsuarioAtualizacaoRequest.builder().build(), 99L));
+            assertThat(usuarioService.buscarPorId(99L)).isEmpty();
         }
-
     }
 }

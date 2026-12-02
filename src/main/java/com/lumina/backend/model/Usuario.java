@@ -1,122 +1,102 @@
 package com.lumina.backend.model;
 
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.*;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
 @Entity
 @Table(name = "usuario")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
 public class Usuario implements UserDetails {
 
-        @Id
-        @GeneratedValue(strategy = GenerationType.IDENTITY)
-        private Long idUsuario;
-        private String nome;
-        private String cpf;
-        private String email;
-        private String senha;
-        @ManyToOne
-        @JoinColumn(name = "fk_perfil")
-        private Perfil perfil;
-        private String cro;
-        private Boolean ativo;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long idUsuario;
+    private String nome;
 
-        public Usuario(){
-        }
+    @Column(unique = true)
+    private String cpf;
 
-        public Usuario(Long idUsuario, String nome, String cpf, String email, String senha, Perfil perfil, String cro, Boolean ativo) {
-                this.idUsuario = idUsuario;
-                this.nome = nome;
-                this.cpf = cpf;
-                this.email = email;
-                this.senha = senha;
-                this.perfil = perfil;
-                this.cro = cro;
-                this.ativo = ativo;
-        }
+    @Column(unique = true)
+    private String email;
 
-        public Long getIdUsuario() {
-                return idUsuario;
-        }
+    private String senha;
 
-        public void setIdUsuario(Long idUsuario) {
-                this.idUsuario = idUsuario;
-        }
+    @ManyToOne
+    @JoinColumn(name = "fk_perfil")
+    private Perfil perfil;
 
-        public String getNome() {
-                return nome;
-        }
+    private String cro;
+    private Boolean ativo;
 
-        public void setNome(String nome) {
-                this.nome = nome;
-        }
+    @Column(name = "primeiro_acesso", nullable = false)
+    private Boolean primeiroAcesso = false;
 
-        public String getCpf() {
-                return cpf;
-        }
+    @Column(name = "senha_temporaria_expira_em")
+    private LocalDateTime senhaTemporariaExpiraEm;
 
-        public void setCpf(String cpf) {
-                this.cpf = cpf;
-        }
+    @Column(name = "data_desativacao")
+    private LocalDateTime dataDesativacao;
 
-        public String getEmail() {
-                return email;
-        }
+    public Usuario(Long idUsuario, String nome, String cpf, String email, String senha,
+                   Perfil perfil, String cro, Boolean ativo) {
+        this(idUsuario, nome, cpf, email, senha, perfil, cro, ativo, false, null, null);
+    }
 
-        public void setEmail(String email) {
-                this.email = email;
+    @PrePersist
+    public void prePersist() {
+        if (this.ativo == null) {
+            this.ativo = true;
         }
+        if (this.primeiroAcesso == null) {
+            this.primeiroAcesso = false;
+        }
+    }
 
-        public String getSenha() {
-                return senha;
-        }
+    @Override
+    public Collection<? extends GrantedAuthority> getAuthorities() {
+        return List.of(new SimpleGrantedAuthority("ROLE_" + (this.perfil != null && this.perfil.getNome() != null ? this.perfil.getNome().toUpperCase() : "USER")));
+    }
 
-        public void setSenha(String senha) {
-                this.senha = senha;
-        }
+    @Override
+    public String getPassword() {
+        return this.senha;
+    }
 
-        public Perfil getPerfil() {
-                return perfil;
-        }
+    @Override
+    public String getUsername() {
+        return this.email;
+    }
 
-        public void setPerfil(Perfil perfil) {
-                this.perfil = perfil;
-        }
+    @Override
+    public boolean isEnabled() {
+        return estaAtivo();
+    }
 
-        public String getCro() {
-                return cro;
-        }
+    public boolean estaAtivo() {
+        return Boolean.TRUE.equals(this.ativo);
+    }
 
-        public void setCro(String cro) {
-                this.cro = cro;
-        }
+    public boolean isPrimeiroAcesso() {
+        return Boolean.TRUE.equals(this.primeiroAcesso);
+    }
 
-        public Boolean getAtivo() {
-                return ativo;
-        }
-
-        public void setAtivo(Boolean ativo) {
-                this.ativo = ativo;
-        }
-
-        @Override
-        public Collection<? extends GrantedAuthority> getAuthorities(){
-                return List.of(new SimpleGrantedAuthority("ROLE_" + (this.perfil != null && this.perfil.getNome() != null ? this.perfil.getNome().toUpperCase() : "USER")));
-        }
-
-        @Override
-        public String getPassword(){
-                return this.senha;
-        }
-
-        @Override
-        public String getUsername(){
-                return this.email;
-        }
+    public boolean isSenhaTemporariaExpirada(LocalDateTime agora) {
+        return isPrimeiroAcesso()
+                && this.senhaTemporariaExpiraEm != null
+                && agora != null
+                && !agora.isBefore(this.senhaTemporariaExpiraEm);
+    }
 }
