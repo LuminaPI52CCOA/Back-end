@@ -27,6 +27,7 @@ public record AnamneseRequest(
         Boolean pressaoArterialNormal,
         String descricaoPressaoArterial,
         Boolean historicoDesmaioConvulsao,
-        Boolean gestante
+        Boolean gestante,
+        Boolean historicoCarie
 ) {
 }

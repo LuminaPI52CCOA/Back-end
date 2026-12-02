@@ -24,7 +24,8 @@ public record AnamneseResponse(
         Boolean pressaoArterialNormal,
         String descricaoPressaoArterial,
         Boolean historicoDesmaioConvulsao,
-        Boolean gestante
+        Boolean gestante,
+        Boolean historicoCarie
 ) {
     public record AnamneseCliente(
             Long idCliente,
@@ -40,6 +41,7 @@ public record AnamneseResponse(
             Integer fkEstadoCivil,
             String enderecoResidencial,
             String cep,
+            String bairro,
             Integer fkClienteIndicacao,
             Integer fkResponsavel,
             String grauParentescoResponsavel

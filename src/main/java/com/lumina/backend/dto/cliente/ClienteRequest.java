@@ -63,6 +63,9 @@ public record ClienteRequest(
         @Schema(description = "CEP do cliente", example = "09090000", type = "string")
         String cep,
 
+        @Schema(description = "Bairro do cliente", example = "Vila Luzita", type = "string")
+        String bairro,
+
         @Schema(description = "ID do cliente que indicou", example = "2", type = "integer", format = "int32")
         Integer fkClienteIndicacao,
 

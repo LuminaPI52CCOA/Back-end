@@ -156,6 +156,7 @@ public class AnamneseService {
         anamnese.setDescricaoPressaoArterial(getDetalhes(perguntas.q12()));
         anamnese.setHistoricoDesmaioConvulsao(getRespostaSim(perguntas.q13()));
         anamnese.setGestante(getRespostaSim(perguntas.q14()));
+        anamnese.setHistoricoCarie(false);
 
         if (clienteId != null) {
             Cliente cliente = new Cliente();

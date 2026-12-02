@@ -1,0 +1,24 @@
+# ==============================================================================
+# Provisionamento de Data Source do Grafana - Amazon Athena (Camada Gold/Silver)
+# Projeto LUMINA - Observabilidade e Auto-Atendimento
+# ==============================================================================
+apiVersion: 1
+
+datasources:
+  - name: Amazon Athena - Lumina Gold
+    type: grafana-athena-datasource
+    uid: lumina-athena-gold
+    access: proxy
+    isDefault: true
+    editable: true
+    jsonData:
+      authType: keys
+      defaultRegion: ${AWS_REGION}
+      catalog: AwsDataCatalog
+      database: lumina_logs_db
+      workgroup: primary
+      outputLocation: s3://${BUCKET_ATHENA_RESULTS}/output/
+    secureJsonData:
+      accessKey: ${AWS_ACCESS_KEY_ID}
+      secretKey: ${AWS_SECRET_ACCESS_KEY}
+      sessionToken: ${AWS_SESSION_TOKEN}

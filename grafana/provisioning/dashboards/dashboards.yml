@@ -1,0 +1,16 @@
+# ==============================================================================
+# Provedor de Dashboards Provisionados do Grafana - Projeto LUMINA
+# ==============================================================================
+apiVersion: 1
+
+providers:
+  - name: "Lumina Dashboards"
+    orgId: 1
+    folder: "Lumina"
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards/json
+      foldersFromFilesStructure: false

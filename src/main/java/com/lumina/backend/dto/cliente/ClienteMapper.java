@@ -33,6 +33,7 @@ public class ClienteMapper {
                 model.getFkEstadoCivil(),
                 model.getEnderecoResidencial(),
                 model.getCep(),
+                model.getBairro(),
                 fkClienteIndicacao,
                 fkResponsavel,
                 model.getGrauParentescoResponsavel()
@@ -68,6 +69,7 @@ public class ClienteMapper {
         entity.setNacionalidade(dto.nacionalidade());
         entity.setSexo(dto.sexo());
         entity.setCep(dto.cep());
+        entity.setBairro(dto.bairro());
         entity.setEnderecoResidencial(dto.enderecoResidencial());
         entity.setEmail(dto.email());
         entity.setNumeroCelular(dto.numeroCelular());

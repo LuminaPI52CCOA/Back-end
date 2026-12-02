@@ -1,0 +1,1234 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "datasource",
+          "uid": "grafana"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Anotações e Alertas",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "Painel clínico-ambiental de auto-atendimento (Cliente): correlação entre fluoretação da água (SISAGUA Santo André), histórico de cárie e orientação de campanhas preventivas.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "datasource",
+        "uid": "grafana"
+      },
+      "description": "Introdução ao estudo de correlação entre fluoreto na água pública e histórico clínico de cárie.",
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 100,
+      "options": {
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        },
+        "content": "### O ambiente onde o paciente reside expõe sua saúde bucal a maiores riscos de cárie?\nEste painel cruza o **histórico clínico de cárie dos pacientes** (ficha de anamnese) com o **bairro de residência** e a **qualidade da água da rede pública** em Santo André (SISAGUA).  \n**Como interpretar:** segundo a Portaria GM/MS nº 888/2021, níveis de flúor entre **0,55 e 0,84 mg/L** protegem os dentes contra cárie (**Zona Ótima**). Valores **abaixo de 0,55 mg/L** (**Zona Sub-ótima**) deixam o esmalte mais vulnerável e exigem prevenção ativa da clínica.",
+        "mode": "markdown"
+      },
+      "pluginVersion": "11.0.0",
+      "title": "1. O ambiente onde o paciente reside expõe sua saúde bucal a maiores riscos de cárie?",
+      "type": "text"
+    },
+    {
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "lumina-athena-gold"
+      },
+      "description": "Percentual de pacientes com histórico de cárie em bairros expostos a quedas de fluoreto abaixo de 0,55 mg/L.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "noValue": "Sem dados no filtro",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 50
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 4
+      },
+      "id": 1,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.0.0",
+      "targets": [
+        {
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "lumina-athena-gold"
+          },
+          "format": 0,
+          "rawSQL": "WITH coorte AS (\n  SELECT\n    bairro,\n    nome_eta,\n    tipo_abastecimento,\n    faixa_etaria,\n    MAX(total_pacientes) AS total_pacientes,\n    MAX(pacientes_com_carie) AS pacientes_com_carie,\n    MIN(concentracao_fluoreto_p95) AS min_fluor,\n    AVG(concentracao_fluoreto_p95) AS avg_fluor\n  FROM lumina_logs_db.gold_correlacao_agua_carie\n  WHERE bairro IN (${bairro:sqlstring})\n  AND nome_eta IN (${eta:sqlstring})\n  AND tipo_abastecimento IN (${sistema:sqlstring})\n  AND faixa_etaria IN (${faixa_etaria:sqlstring})\n  AND status_conformidade IN (${status:sqlstring})\n  AND prioridade_campanha IN (${prioridade:sqlstring})\n  AND SUBSTR(periodo_data, 1, 7) IN (${mes:sqlstring})\n  GROUP BY bairro, nome_eta, tipo_abastecimento, faixa_etaria\n)\nSELECT\n  ROUND(100.0 * SUM(CASE WHEN min_fluor < 0.55 THEN pacientes_com_carie ELSE 0 END) / NULLIF(SUM(CASE WHEN min_fluor < 0.55 THEN total_pacientes ELSE 0 END), 0), 1) AS \"Cárie em Zona Sub-ótima (%)\"\nFROM coorte",
+          "refId": "A"
+        }
+      ],
+      "title": "Taxa de Cárie em Zonas Sub-ótimas (< 0,55 mg/L)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "lumina-athena-gold"
+      },
+      "description": "Percentual de pacientes com histórico de cárie em bairros com fluoretação estável na faixa protetora.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "noValue": "Sem dados no filtro",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 40
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 4
+      },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.0.0",
+      "targets": [
+        {
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "lumina-athena-gold"
+          },
+          "format": 0,
+          "rawSQL": "WITH coorte AS (\n  SELECT\n    bairro,\n    nome_eta,\n    tipo_abastecimento,\n    faixa_etaria,\n    MAX(total_pacientes) AS total_pacientes,\n    MAX(pacientes_com_carie) AS pacientes_com_carie,\n    MIN(concentracao_fluoreto_p95) AS min_fluor,\n    AVG(concentracao_fluoreto_p95) AS avg_fluor\n  FROM lumina_logs_db.gold_correlacao_agua_carie\n  WHERE bairro IN (${bairro:sqlstring})\n  AND nome_eta IN (${eta:sqlstring})\n  AND tipo_abastecimento IN (${sistema:sqlstring})\n  AND faixa_etaria IN (${faixa_etaria:sqlstring})\n  AND status_conformidade IN (${status:sqlstring})\n  AND prioridade_campanha IN (${prioridade:sqlstring})\n  AND SUBSTR(periodo_data, 1, 7) IN (${mes:sqlstring})\n  GROUP BY bairro, nome_eta, tipo_abastecimento, faixa_etaria\n)\nSELECT\n  ROUND(100.0 * SUM(CASE WHEN min_fluor >= 0.55 AND avg_fluor <= 0.84 THEN pacientes_com_carie ELSE 0 END) / NULLIF(SUM(CASE WHEN min_fluor >= 0.55 AND avg_fluor <= 0.84 THEN total_pacientes ELSE 0 END), 0), 1) AS \"Cárie em Zona Ótima (%)\"\nFROM coorte",
+          "refId": "A"
+        }
+      ],
+      "title": "Taxa de Cárie em Zonas Ótimas (0,55–0,84 mg/L)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "lumina-athena-gold"
+      },
+      "description": "Quantas vezes o histórico de cárie é maior nas áreas com déficit de fluoreto em comparação à faixa ótima.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "noValue": "N/A no recorte",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1.5
+              },
+              {
+                "color": "red",
+                "value": 2.0
+              }
+            ]
+          },
+          "unit": "x"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 4
+      },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.0.0",
+      "targets": [
+        {
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "lumina-athena-gold"
+          },
+          "format": 0,
+          "rawSQL": "WITH coorte AS (\n  SELECT\n    bairro,\n    nome_eta,\n    tipo_abastecimento,\n    faixa_etaria,\n    MAX(total_pacientes) AS total_pacientes,\n    MAX(pacientes_com_carie) AS pacientes_com_carie,\n    MIN(concentracao_fluoreto_p95) AS min_fluor,\n    AVG(concentracao_fluoreto_p95) AS avg_fluor\n  FROM lumina_logs_db.gold_correlacao_agua_carie\n  WHERE bairro IN (${bairro:sqlstring})\n  AND nome_eta IN (${eta:sqlstring})\n  AND tipo_abastecimento IN (${sistema:sqlstring})\n  AND faixa_etaria IN (${faixa_etaria:sqlstring})\n  AND status_conformidade IN (${status:sqlstring})\n  AND prioridade_campanha IN (${prioridade:sqlstring})\n  AND SUBSTR(periodo_data, 1, 7) IN (${mes:sqlstring})\n  GROUP BY bairro, nome_eta, tipo_abastecimento, faixa_etaria\n)\nSELECT\n  ROUND(\n    (100.0 * SUM(CASE WHEN min_fluor < 0.55 THEN pacientes_com_carie ELSE 0 END) / NULLIF(SUM(CASE WHEN min_fluor < 0.55 THEN total_pacientes ELSE 0 END), 0))\n    / NULLIF(100.0 * SUM(CASE WHEN min_fluor >= 0.55 AND avg_fluor <= 0.84 THEN pacientes_com_carie ELSE 0 END) / NULLIF(SUM(CASE WHEN min_fluor >= 0.55 AND avg_fluor <= 0.84 THEN total_pacientes ELSE 0 END), 0), 0),\n    2\n  ) AS \"Risco Relativo (x)\"\nFROM coorte",
+          "refId": "A"
+        }
+      ],
+      "title": "Risco Relativo Ambiental (Sub-ótima vs Ótima)",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "lumina-athena-gold"
+      },
+      "description": "Total de pacientes da clínica residentes em bairros com episódios sub-ótimos de fluoreto (< 0,55 mg/L).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 4
+      },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.0.0",
+      "targets": [
+        {
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "lumina-athena-gold"
+          },
+          "format": 0,
+          "rawSQL": "WITH coorte AS (\n  SELECT\n    bairro,\n    nome_eta,\n    tipo_abastecimento,\n    faixa_etaria,\n    MAX(total_pacientes) AS total_pacientes,\n    MAX(pacientes_com_carie) AS pacientes_com_carie,\n    MIN(concentracao_fluoreto_p95) AS min_fluor,\n    AVG(concentracao_fluoreto_p95) AS avg_fluor\n  FROM lumina_logs_db.gold_correlacao_agua_carie\n  WHERE bairro IN (${bairro:sqlstring})\n  AND nome_eta IN (${eta:sqlstring})\n  AND tipo_abastecimento IN (${sistema:sqlstring})\n  AND faixa_etaria IN (${faixa_etaria:sqlstring})\n  AND status_conformidade IN (${status:sqlstring})\n  AND prioridade_campanha IN (${prioridade:sqlstring})\n  AND SUBSTR(periodo_data, 1, 7) IN (${mes:sqlstring})\n  GROUP BY bairro, nome_eta, tipo_abastecimento, faixa_etaria\n)\nSELECT\n  COALESCE(SUM(CASE WHEN min_fluor < 0.55 THEN total_pacientes ELSE 0 END), 0) AS \"Pacientes em Risco\"\nFROM coorte",
+          "refId": "A"
+        }
+      ],
+      "title": "Pacientes Monitorados em Área de Risco",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "lumina-athena-gold"
+      },
+      "description": "Mostra como bairros com menor concentração de flúor na rede (OLHO DAGUA e SAC) concentram taxas mais elevadas de cárie frente à zona ótima (UTA GUSTAVO).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "Taxa de Cárie (%)",
+            "axisPlacement": "auto",
+            "fillOpacity": 82,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineWidth": 1,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Taxa de Cárie (%)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Fluoreto Médio (mg/L)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "blue",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "Fluoreto (mg/L)"
+              },
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 14,
+        "x": 0,
+        "y": 8
+      },
+      "id": 5,
+      "options": {
+        "barRadius": 0.12,
+        "barWidth": 0.72,
+        "fullHighlight": false,
+        "groupWidth": 0.75,
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "orientation": "vertical",
+        "showValue": "auto",
+        "stacking": "none",
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "xTickLabelRotation": -30,
+        "xTickLabelSpacing": 0
+      },
+      "pluginVersion": "11.0.0",
+      "targets": [
+        {
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "lumina-athena-gold"
+          },
+          "format": 0,
+          "rawSQL": "WITH coorte AS (\n  SELECT\n    bairro,\n    nome_eta,\n    tipo_abastecimento,\n    faixa_etaria,\n    MAX(total_pacientes) AS total_pacientes,\n    MAX(pacientes_com_carie) AS pacientes_com_carie,\n    MIN(concentracao_fluoreto_p95) AS min_fluor,\n    AVG(concentracao_fluoreto_p95) AS avg_fluor\n  FROM lumina_logs_db.gold_correlacao_agua_carie\n  WHERE bairro IN (${bairro:sqlstring})\n  AND nome_eta IN (${eta:sqlstring})\n  AND tipo_abastecimento IN (${sistema:sqlstring})\n  AND faixa_etaria IN (${faixa_etaria:sqlstring})\n  AND status_conformidade IN (${status:sqlstring})\n  AND prioridade_campanha IN (${prioridade:sqlstring})\n  AND SUBSTR(periodo_data, 1, 7) IN (${mes:sqlstring})\n  GROUP BY bairro, nome_eta, tipo_abastecimento, faixa_etaria\n)\nSELECT\n  CONCAT(bairro, ' (', nome_eta, ')') AS \"Bairro (ETA)\",\n  ROUND(100.0 * SUM(pacientes_com_carie) / NULLIF(SUM(total_pacientes), 0), 1) AS \"Taxa de Cárie (%)\",\n  ROUND(AVG(avg_fluor), 3) AS \"Fluoreto Médio (mg/L)\"\nFROM coorte\nGROUP BY bairro, nome_eta\nORDER BY \"Taxa de Cárie (%)\" DESC, \"Fluoreto Médio (mg/L)\" ASC",
+          "refId": "A"
+        }
+      ],
+      "title": "Correlação Inversa por Bairro e ETA: Taxa de Cárie (%) vs Fluoreto Médio (mg/L)",
+      "type": "barchart"
+    },
+    {
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "lumina-athena-gold"
+      },
+      "description": "Compara o percentual de histórico de cárie por faixa etária entre áreas sub-ótimas (< 0,55 mg/L) e ótimas (0,55–0,84 mg/L).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "Taxa de Cárie (%)",
+            "axisPlacement": "auto",
+            "fillOpacity": 82,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineWidth": 1,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Zona Sub-ótima (< 0,55 mg/L)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Zona Ótima (0,55–0,84 mg/L)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 10,
+        "x": 14,
+        "y": 8
+      },
+      "id": 6,
+      "options": {
+        "barRadius": 0.12,
+        "barWidth": 0.72,
+        "fullHighlight": false,
+        "groupWidth": 0.75,
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "orientation": "vertical",
+        "showValue": "auto",
+        "stacking": "none",
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "xTickLabelRotation": 0,
+        "xTickLabelSpacing": 0
+      },
+      "pluginVersion": "11.0.0",
+      "targets": [
+        {
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "lumina-athena-gold"
+          },
+          "format": 0,
+          "rawSQL": "WITH coorte AS (\n  SELECT\n    bairro,\n    nome_eta,\n    tipo_abastecimento,\n    faixa_etaria,\n    MAX(total_pacientes) AS total_pacientes,\n    MAX(pacientes_com_carie) AS pacientes_com_carie,\n    MIN(concentracao_fluoreto_p95) AS min_fluor,\n    AVG(concentracao_fluoreto_p95) AS avg_fluor\n  FROM lumina_logs_db.gold_correlacao_agua_carie\n  WHERE bairro IN (${bairro:sqlstring})\n  AND nome_eta IN (${eta:sqlstring})\n  AND tipo_abastecimento IN (${sistema:sqlstring})\n  AND faixa_etaria IN (${faixa_etaria:sqlstring})\n  AND status_conformidade IN (${status:sqlstring})\n  AND prioridade_campanha IN (${prioridade:sqlstring})\n  AND SUBSTR(periodo_data, 1, 7) IN (${mes:sqlstring})\n  GROUP BY bairro, nome_eta, tipo_abastecimento, faixa_etaria\n)\nSELECT\n  faixa_etaria AS \"Faixa Etária\",\n  ROUND(100.0 * SUM(CASE WHEN min_fluor < 0.55 THEN pacientes_com_carie ELSE 0 END) / NULLIF(SUM(CASE WHEN min_fluor < 0.55 THEN total_pacientes ELSE 0 END), 0), 1) AS \"Zona Sub-ótima (< 0,55 mg/L)\",\n  ROUND(100.0 * SUM(CASE WHEN min_fluor >= 0.55 THEN pacientes_com_carie ELSE 0 END) / NULLIF(SUM(CASE WHEN min_fluor >= 0.55 THEN total_pacientes ELSE 0 END), 0), 1) AS \"Zona Ótima (0,55–0,84 mg/L)\"\nFROM coorte\nGROUP BY faixa_etaria\nORDER BY \"Zona Sub-ótima (< 0,55 mg/L)\" DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Impacto da Qualidade da Água por Faixa Etária (% de Cárie)",
+      "type": "barchart"
+    },
+    {
+      "datasource": {
+        "type": "datasource",
+        "uid": "grafana"
+      },
+      "description": "Seção 2: Aplicação prática em campanhas preventivas odontológicas.",
+      "gridPos": {
+        "h": 3,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "id": 101,
+      "options": {
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        },
+        "content": "### Como a qualidade da água da rede pública pode orientar campanhas preventivas para os pacientes da clínica?\nAo acompanhar mensalmente o nível de fluoreto por bairro e projetar os **próximos 3 meses (`2026-12` a `2027-02`)**, a clínica identifica antecipadamente quando a água cai abaixo do limite protetor (**0,55 mg/L — linha vermelha**) e prioriza convocações de aplicação tópica de flúor, profilaxia e orientação preventiva.",
+        "mode": "markdown"
+      },
+      "pluginVersion": "11.0.0",
+      "title": "2. Como a qualidade da água da rede pública pode orientar campanhas preventivas?",
+      "type": "text"
+    },
+    {
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "lumina-athena-gold"
+      },
+      "description": "Série mensal por ETA/Sistema com limiar visual de alerta em 0,55 mg/L indicando quando disparar campanhas preventivas.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "Fluoreto (mg/L)",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "always",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "decimals": 2,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.55
+              },
+              {
+                "color": "yellow",
+                "value": 0.85
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "PREVISAO"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    6,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 19
+      },
+      "id": 7,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "11.0.0",
+      "targets": [
+        {
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "lumina-athena-gold"
+          },
+          "format": 1,
+          "rawSQL": "SELECT\n  CAST(date_parse(periodo_data, '%Y-%m-%d') AS TIMESTAMP) AS time,\n  CONCAT(nome_eta, ' (', tipo_registro, ')') AS serie,\n  ROUND(AVG(COALESCE(fluoreto_real_mg_l, fluoreto_previsto_mg_l)), 3) AS fluoreto_mg_l\nFROM lumina_logs_db.gold_previsao_campanhas_preventivas\nWHERE bairro IN (${bairro:sqlstring})\n  AND nome_eta IN (${eta:sqlstring})\n  AND tipo_abastecimento IN (${sistema:sqlstring})\n  AND status_previsto IN (${status:sqlstring})\n  AND prioridade_campanha IN (${prioridade:sqlstring})\n  AND SUBSTR(periodo_data, 1, 7) IN (${mes:sqlstring})\n  AND bairro IN (\n    SELECT DISTINCT bairro FROM lumina_logs_db.gold_correlacao_agua_carie\n    WHERE faixa_etaria IN (${faixa_etaria:sqlstring})\n  )\nGROUP BY 1, 2\nORDER BY 1 ASC, 2 ASC",
+          "refId": "A"
+        }
+      ],
+      "title": "Evolução Mensal do Fluoreto (mg/L) — Histórico Real e Previsão (Próximos 3 Meses)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "lumina-athena-gold"
+      },
+      "description": "Detalhamento mês a mês (histórico recente e próximos 3 meses previstos) com pacientes elegíveis, risco estimado e ação recomendada para a clínica.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "(?i)prioridade"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "Crítica": {
+                        "color": "dark-red",
+                        "index": 0
+                      },
+                      "Alta": {
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "Moderada": {
+                        "color": "yellow",
+                        "index": 2
+                      },
+                      "Monitoramento": {
+                        "color": "green",
+                        "index": 3
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "gradient",
+                  "type": "color-background"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      },
+      "id": 8,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": true,
+          "fields": "",
+          "reducer": [
+            "count"
+          ],
+          "show": true
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.0.0",
+      "targets": [
+        {
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "lumina-athena-gold"
+          },
+          "format": 0,
+          "rawSQL": "SELECT\n  SUBSTR(periodo_data, 1, 7) AS \"Período\",\n  tipo_registro AS \"Tipo\",\n  bairro AS \"Bairro\",\n  nome_eta AS \"ETA / Origem\",\n  tipo_abastecimento AS \"Sistema\",\n  ROUND(COALESCE(fluoreto_real_mg_l, fluoreto_previsto_mg_l), 3) AS \"Fluoreto (mg/L)\",\n  status_previsto AS \"Status Sanitário\",\n  pacientes_elegiveis AS \"Pacientes Elegíveis\",\n  taxa_carie_estimada_pct AS \"Risco Estimado Cárie (%)\",\n  prioridade_campanha AS \"Prioridade\",\n  recomendacao_campanha AS \"Ação Preventiva Recomendada\"\nFROM lumina_logs_db.gold_previsao_campanhas_preventivas\nWHERE bairro IN (${bairro:sqlstring})\n  AND nome_eta IN (${eta:sqlstring})\n  AND tipo_abastecimento IN (${sistema:sqlstring})\n  AND status_previsto IN (${status:sqlstring})\n  AND prioridade_campanha IN (${prioridade:sqlstring})\n  AND SUBSTR(periodo_data, 1, 7) IN (${mes:sqlstring})\n  AND bairro IN (\n    SELECT DISTINCT bairro FROM lumina_logs_db.gold_correlacao_agua_carie\n    WHERE faixa_etaria IN (${faixa_etaria:sqlstring})\n  )\nORDER BY periodo_data DESC,\n  CASE prioridade_campanha\n    WHEN 'Crítica' THEN 1\n    WHEN 'Alta' THEN 2\n    WHEN 'Moderada' THEN 3\n    ELSE 4\n  END ASC,\n  pacientes_elegiveis DESC,\n  bairro ASC\nLIMIT 300",
+          "refId": "A"
+        }
+      ],
+      "title": "Plano Mensal de Orientação e Previsão de Campanhas Preventivas (por Bairro e ETA)",
+      "type": "table"
+    }
+  ],
+  "refresh": "5m",
+  "schemaVersion": 39,
+  "tags": [
+    "lumina",
+    "sisagua",
+    "carie",
+    "prevencao",
+    "cliente",
+    "athena",
+    "gold"
+  ],
+  "templating": {
+    "list": [
+      {
+        "allValue": "",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-athena-datasource",
+          "uid": "lumina-athena-gold"
+        },
+        "definition": "SELECT DISTINCT bairro FROM lumina_logs_db.gold_correlacao_agua_carie WHERE bairro IS NOT NULL ORDER BY 1",
+        "description": "Selecione um ou mais bairros de Santo André",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Bairro",
+        "multi": true,
+        "name": "bairro",
+        "options": [],
+        "query": {
+          "connectionArgs": {
+            "catalog": "__default",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "format": 1,
+          "rawSQL": "SELECT DISTINCT bairro FROM lumina_logs_db.gold_correlacao_agua_carie WHERE bairro IS NOT NULL ORDER BY 1",
+          "refId": "variable",
+          "table": ""
+        },
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": "",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-athena-datasource",
+          "uid": "lumina-athena-gold"
+        },
+        "definition": "SELECT DISTINCT nome_eta FROM lumina_logs_db.gold_correlacao_agua_carie WHERE nome_eta IS NOT NULL ORDER BY 1",
+        "description": "Estação de Tratamento ou Solução Alternativa responsável pelo abastecimento",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Estação (ETA / SAC)",
+        "multi": true,
+        "name": "eta",
+        "options": [],
+        "query": {
+          "connectionArgs": {
+            "catalog": "__default",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "format": 1,
+          "rawSQL": "SELECT DISTINCT nome_eta FROM lumina_logs_db.gold_correlacao_agua_carie WHERE nome_eta IS NOT NULL ORDER BY 1",
+          "refId": "variable",
+          "table": ""
+        },
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": "",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-athena-datasource",
+          "uid": "lumina-athena-gold"
+        },
+        "definition": "SELECT DISTINCT tipo_abastecimento FROM lumina_logs_db.gold_correlacao_agua_carie WHERE tipo_abastecimento IS NOT NULL ORDER BY 1",
+        "description": "SAA = Rede Pública Encanada | SAC = Solução Alternativa Coletiva",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Sistema (SAA/SAC)",
+        "multi": true,
+        "name": "sistema",
+        "options": [],
+        "query": {
+          "connectionArgs": {
+            "catalog": "__default",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "format": 1,
+          "rawSQL": "SELECT DISTINCT tipo_abastecimento FROM lumina_logs_db.gold_correlacao_agua_carie WHERE tipo_abastecimento IS NOT NULL ORDER BY 1",
+          "refId": "variable",
+          "table": ""
+        },
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": "",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-athena-datasource",
+          "uid": "lumina-athena-gold"
+        },
+        "definition": "SELECT DISTINCT faixa_etaria FROM lumina_logs_db.gold_correlacao_agua_carie WHERE faixa_etaria IS NOT NULL ORDER BY 1",
+        "description": "Faixa etária dos pacientes monitorados",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Faixa Etária",
+        "multi": true,
+        "name": "faixa_etaria",
+        "options": [],
+        "query": {
+          "connectionArgs": {
+            "catalog": "__default",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "format": 1,
+          "rawSQL": "SELECT DISTINCT faixa_etaria FROM lumina_logs_db.gold_correlacao_agua_carie WHERE faixa_etaria IS NOT NULL ORDER BY 1",
+          "refId": "variable",
+          "table": ""
+        },
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": "",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-athena-datasource",
+          "uid": "lumina-athena-gold"
+        },
+        "definition": "SELECT DISTINCT status_conformidade FROM lumina_logs_db.gold_correlacao_agua_carie WHERE status_conformidade IS NOT NULL ORDER BY 1",
+        "description": "Classificação da água segundo a Portaria GM/MS nº 888/2021",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Status Sanitário",
+        "multi": true,
+        "name": "status",
+        "options": [],
+        "query": {
+          "connectionArgs": {
+            "catalog": "__default",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "format": 1,
+          "rawSQL": "SELECT DISTINCT status_conformidade FROM lumina_logs_db.gold_correlacao_agua_carie WHERE status_conformidade IS NOT NULL ORDER BY 1",
+          "refId": "variable",
+          "table": ""
+        },
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": "",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-athena-datasource",
+          "uid": "lumina-athena-gold"
+        },
+        "definition": "SELECT DISTINCT prioridade_campanha FROM lumina_logs_db.gold_previsao_campanhas_preventivas WHERE prioridade_campanha IS NOT NULL ORDER BY 1",
+        "description": "Nível de prioridade para ação preventiva na clínica",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Prioridade da Campanha",
+        "multi": true,
+        "name": "prioridade",
+        "options": [],
+        "query": {
+          "connectionArgs": {
+            "catalog": "__default",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "format": 1,
+          "rawSQL": "SELECT DISTINCT prioridade_campanha FROM lumina_logs_db.gold_previsao_campanhas_preventivas WHERE prioridade_campanha IS NOT NULL ORDER BY 1",
+          "refId": "variable",
+          "table": ""
+        },
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": "",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-athena-datasource",
+          "uid": "lumina-athena-gold"
+        },
+        "definition": "SELECT DISTINCT SUBSTR(periodo_data, 1, 7) AS mes FROM lumina_logs_db.gold_previsao_campanhas_preventivas WHERE periodo_data IS NOT NULL ORDER BY 1",
+        "description": "Meses históricos (2026-01 a 2026-11) e previstos (2026-12 a 2027-02) em ordem cronológica",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Período (Mês)",
+        "multi": true,
+        "name": "mes",
+        "options": [],
+        "query": {
+          "connectionArgs": {
+            "catalog": "__default",
+            "database": "lumina_logs_db",
+            "region": "__default",
+            "resultReuseEnabled": true,
+            "resultReuseMaxAgeInMinutes": 60
+          },
+          "format": 1,
+          "rawSQL": "SELECT DISTINCT SUBSTR(periodo_data, 1, 7) AS mes FROM lumina_logs_db.gold_previsao_campanhas_preventivas WHERE periodo_data IS NOT NULL ORDER BY 1",
+          "refId": "variable",
+          "table": ""
+        },
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 0,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-12M",
+    "to": "now+4M"
+  },
+  "timepicker": {},
+  "timezone": "America/Sao_Paulo",
+  "title": "Lumina — Saúde Bucal, Água & Prevenção (Cliente)",
+  "uid": "lumina-auto-atendimento-cliente",
+  "version": 2,
+  "weekStart": ""
+}
