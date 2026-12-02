@@ -39,6 +39,28 @@ MSCK REPAIR TABLE lumina_logs_db.logs_silver_parquet;
 
 
 -- ------------------------------------------------------------------------------
+-- 2.1 Tabela Gold: Resumo Horario de Telemetria (Painel Admin Grafana)
+-- ------------------------------------------------------------------------------
+CREATE EXTERNAL TABLE IF NOT EXISTS lumina_logs_db.gold_telemetria_resumo (
+    event_timestamp TIMESTAMP COMMENT 'Timestamp truncado por hora',
+    source STRING COMMENT 'Origem: nginx, backend, containers, system_auth',
+    service_name STRING COMMENT 'Nome do servico ou aplicacao geradora',
+    level STRING COMMENT 'Nivel de severidade (INFO, WARN, ERROR)',
+    http_status INT COMMENT 'Codigo de status HTTP',
+    http_method STRING COMMENT 'Verbo HTTP',
+    http_path STRING COMMENT 'Rota acessada',
+    client_ip STRING COMMENT 'IP de origem',
+    total_ocorrencias BIGINT COMMENT 'Total agregado de ocorrencias na hora'
+)
+STORED AS PARQUET
+LOCATION 's3://lumina-gold/logs/gold_telemetria_resumo/'
+TBLPROPERTIES (
+    'parquet.compression'='SNAPPY',
+    'classification'='parquet'
+);
+
+
+-- ------------------------------------------------------------------------------
 -- 3. Tabela Bronze: Leitura Direta dos Arquivos JSON/GZIP Brutos (Para Auditoria)
 -- ------------------------------------------------------------------------------
 CREATE EXTERNAL TABLE IF NOT EXISTS lumina_logs_db.logs_bronze_json (
@@ -127,3 +149,14 @@ SELECT
 FROM lumina_logs_db.logs_silver_parquet
 GROUP BY year, month, day, source
 ORDER BY year DESC, month DESC, day DESC, total_registros DESC;
+
+
+-- QUERY 6 (GOLD): Serie Temporal de Telemetria Agregada por Severidade (Grafana)
+SELECT
+    event_timestamp AS time,
+    source,
+    level,
+    SUM(total_ocorrencias) AS total_ocorrencias
+FROM lumina_logs_db.gold_telemetria_resumo
+GROUP BY event_timestamp, source, level
+ORDER BY time ASC;
