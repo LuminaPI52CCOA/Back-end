@@ -70,6 +70,7 @@ services:
     container_name: lumina-backend
     restart: always
     environment:
+      SPRING_APPLICATION_NAME: backend
       SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:mysql://mysql:3306/Lumina?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true}
       DB_USERNAME: ${DB_USERNAME:-root}
       DB_PASSWORD: ${DB_PASSWORD:-mafalu09}
@@ -100,7 +101,6 @@ services:
       LUMINA_SEED_REFERENCIA_ENABLED: ${SEED_REFERENCIA_ENABLED:-false}
       LUMINA_SEED_DEMO_ENABLED: ${SEED_DEMO_ENABLED:-false}
       LOGGING_FILE_NAME: /var/log/backend/app.log
-      LOGGING_PATTERN_FILE: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level %pid --- [%t] %-40.40logger{39} : %m%n"
     ports:
       - "8081:8080"
     volumes:
