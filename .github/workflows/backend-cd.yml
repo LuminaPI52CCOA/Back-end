@@ -10,6 +10,21 @@ on:
         required: false
         default: "us-east-1"
         type: string
+      aws_access_key_id:
+        description: "AWS Access Key ID (opcional; usa Organization Secrets por padrão)"
+        required: false
+        default: ""
+        type: string
+      aws_secret_access_key:
+        description: "AWS Secret Access Key (opcional; usa Organization Secrets por padrão)"
+        required: false
+        default: ""
+        type: string
+      aws_session_token:
+        description: "AWS Session Token (opcional; usa Organization Secrets por padrão)"
+        required: false
+        default: ""
+        type: string
 
 jobs:
   deploy:
@@ -32,9 +47,9 @@ jobs:
       - name: Autenticar na AWS
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-access-key-id: ${{ inputs.aws_access_key_id || secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ inputs.aws_secret_access_key || secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ inputs.aws_session_token || secrets.AWS_SESSION_TOKEN }}
           aws-region: ${{ inputs.aws_region || 'us-east-1' }}
 
       - name: Autenticar no Amazon ECR
