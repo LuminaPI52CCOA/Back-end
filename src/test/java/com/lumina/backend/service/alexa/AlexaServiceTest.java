@@ -361,4 +361,232 @@ class AlexaServiceTest {
             assertThrows(EntidadeNaoEncontradaException.class, () -> alexaService.desconectar(99L));
         }
     }
+
+    @Nested
+    @DisplayName("7. Testes de Resumo Diário Enriquecido (Consultas Hoje)")
+    class ResumoDiarioTest {
+
+        private UsuarioAlexa criarVinculoDentista(Long idUsuario, String nomeDentista, String alexaUserId) {
+            Usuario dentista = new Usuario();
+            dentista.setIdUsuario(idUsuario);
+            dentista.setNome(nomeDentista);
+
+            UsuarioAlexa vinculo = new UsuarioAlexa();
+            vinculo.setUsuario(dentista);
+            vinculo.setAlexaUserId(alexaUserId);
+            vinculo.setAtivo(true);
+            return vinculo;
+        }
+
+        private Consulta criarConsulta(Long id, Cliente cliente, Usuario dentista, LocalDate data,
+                                       LocalTime inicio, LocalTime fim, String status, String especialidadeNome) {
+            Consulta c = new Consulta();
+            c.setIdConsulta(id);
+            c.setCliente(cliente);
+            c.setUsuario(dentista);
+            c.setData(data);
+            c.setHorarioInicio(inicio);
+            c.setHorarioFim(fim);
+            c.setStatus(status);
+            if (especialidadeNome != null) {
+                c.setEspecialidade(new Especialidade(1, especialidadeNome));
+            }
+            return c;
+        }
+
+        @Test
+        @DisplayName("Dia sem consultas (total == 0) deve retornar resumo zerado, periodoDia e mensagemVoz determinística")
+        void deveRetornarResumoQuandoDiaSemConsultas() {
+            UsuarioAlexa vinculo = criarVinculoDentista(10L, "Dr. Carlos Eduardo", "amzn1.alexa.carlos");
+            LocalDate data = LocalDate.of(2026, 12, 3);
+            LocalTime hora = LocalTime.of(8, 30);
+
+            when(usuarioAlexaRepository.findByAlexaUserIdAndAtivoTrue("amzn1.alexa.carlos"))
+                    .thenReturn(Optional.of(vinculo));
+            when(consultaRepository.findTodasConsultasDoDiaComDetalhes(10L, data))
+                    .thenReturn(Collections.emptyList());
+
+            AlexaResumoDiaDto dto = alexaService.obterConsultasHoje("amzn1.alexa.carlos", null, data, hora);
+
+            assertEquals(0, dto.totalConsultas());
+            assertNull(dto.primeiroHorario());
+            assertNull(dto.ultimoHorario());
+            assertNull(dto.proximoPaciente());
+            assertNull(dto.proximoHorario());
+            assertEquals("Doutor Carlos, você não possui consultas agendadas para hoje.", dto.mensagemVoz());
+            assertEquals("Carlos", dto.dentistaPrimeiroNome());
+            assertEquals("2026-12-03", dto.dataReferencia());
+            assertEquals("08:30", dto.horaAtual());
+            assertEquals("MANHA", dto.periodoDia());
+            assertNotNull(dto.resumoNumerico());
+            assertEquals(0, dto.resumoNumerico().total());
+            assertEquals(0, dto.resumoNumerico().concluidas());
+            assertEquals(0, dto.resumoNumerico().restantes());
+            assertNull(dto.proximaConsulta());
+            assertTrue(dto.consultasRestantes().isEmpty());
+            assertNull(dto.maiorJanelaLivre());
+            verifyNoInteractions(anamneseRepository);
+        }
+
+        @Test
+        @DisplayName("Meio do dia com misto de status deve calcular contagens exatas, janela livre >= 45 min e alertas em lote sem N+1")
+        void deveCalcularResumoCompletoSemNPlusOneEPseudonimizado() {
+            UsuarioAlexa vinculo = criarVinculoDentista(10L, "Carlos Silva", "amzn1.alexa.carlos");
+            Usuario dentista = vinculo.getUsuario();
+            LocalDate data = LocalDate.of(2026, 12, 3);
+            LocalTime agora = LocalTime.of(13, 45);
+
+            Cliente maria = new Cliente();
+            maria.setIdCliente(101L);
+            maria.setNome("maria aparecida souza");
+
+            Cliente joao = new Cliente();
+            joao.setIdCliente(102L);
+            joao.setNome("JOÃO PEDRO FERREIRA");
+
+            Cliente ana = new Cliente();
+            ana.setIdCliente(103L);
+            ana.setNome("Ana Beatriz Costa");
+
+            Cliente pedro = new Cliente();
+            pedro.setIdCliente(104L);
+            pedro.setNome("Pedro Henrique");
+
+            // 1 concluída por status, 1 concluída por horário passado, 1 cancelada, 3 restantes (2 confirmadas, 1 agendada)
+            List<Consulta> consultas = List.of(
+                    criarConsulta(1L, pedro, dentista, data, LocalTime.of(9, 0), LocalTime.of(10, 0), "CONCLUIDA", "Limpeza"),
+                    criarConsulta(2L, pedro, dentista, data, LocalTime.of(10, 30), LocalTime.of(11, 30), "CONFIRMADA", "Avaliação"),
+                    criarConsulta(3L, pedro, dentista, data, LocalTime.of(12, 0), LocalTime.of(12, 30), "CANCELADA", "Retorno"),
+                    criarConsulta(4L, maria, dentista, data, LocalTime.of(14, 0), LocalTime.of(15, 0), "CONFIRMADA", "Endodontia"),
+                    criarConsulta(5L, joao, dentista, data, LocalTime.of(16, 0), LocalTime.of(16, 45), "AGENDADA", "Avaliação"),
+                    criarConsulta(6L, ana, dentista, data, LocalTime.of(17, 0), LocalTime.of(17, 30), "CONFIRMADA", "Limpeza")
+            );
+
+            // Duas anamneses para Maria (deve considerar apenas a primeira / mais recente) + 1 para João
+            Anamnese anamneseMariaRecente = new Anamnese();
+            anamneseMariaRecente.setFkCliente(maria);
+            anamneseMariaRecente.setDataAnamnese(LocalDate.of(2026, 11, 20));
+            anamneseMariaRecente.setAlergiaMedicamentos(true);
+            anamneseMariaRecente.setDescricaoAlergiaMedicamentos("Dipirona sódica 500mg - texto sensível");
+            anamneseMariaRecente.setReacaoAnestesiaLocal(true);
+
+            Anamnese anamneseMariaAntiga = new Anamnese();
+            anamneseMariaAntiga.setFkCliente(maria);
+            anamneseMariaAntiga.setDataAnamnese(LocalDate.of(2025, 1, 10));
+            anamneseMariaAntiga.setGestante(true);
+
+            Anamnese anamneseJoao = new Anamnese();
+            anamneseJoao.setFkCliente(joao);
+            anamneseJoao.setDataAnamnese(LocalDate.of(2026, 10, 5));
+            anamneseJoao.setSangramentoExcessivo(true);
+            anamneseJoao.setPressaoArterialNormal(false);
+            anamneseJoao.setDescricaoPressaoArterial("Hipertensão estágio 2");
+
+            when(usuarioAlexaRepository.findByAlexaUserIdAndAtivoTrue("amzn1.alexa.carlos"))
+                    .thenReturn(Optional.of(vinculo));
+            when(consultaRepository.findTodasConsultasDoDiaComDetalhes(10L, data))
+                    .thenReturn(consultas);
+            when(anamneseRepository.findByFkCliente_IdClienteInOrderByDataAnamneseDesc(any()))
+                    .thenReturn(List.of(anamneseMariaRecente, anamneseMariaAntiga, anamneseJoao));
+
+            AlexaResumoDiaDto dto = alexaService.obterConsultasHoje("amzn1.alexa.carlos", null, data, agora);
+
+            // Campos legados retrocompatíveis
+            assertEquals(6, dto.totalConsultas());
+            assertEquals(LocalTime.of(9, 0), dto.primeiroHorario());
+            assertEquals(LocalTime.of(17, 30), dto.ultimoHorario());
+            assertEquals("Maria", dto.proximoPaciente());
+            assertEquals(LocalTime.of(14, 0), dto.proximoHorario());
+            assertTrue(dto.mensagemVoz().contains("Doutor Carlos"));
+            assertTrue(dto.mensagemVoz().contains("Maria"));
+            assertFalse(dto.mensagemVoz().contains("aparecida"));
+
+            // Metadados temporais
+            assertEquals("Carlos", dto.dentistaPrimeiroNome());
+            assertEquals("2026-12-03", dto.dataReferencia());
+            assertEquals("13:45", dto.horaAtual());
+            assertEquals("TARDE", dto.periodoDia());
+
+            // Contagens numéricas exatas
+            assertEquals(6, dto.resumoNumerico().total());
+            assertEquals(2, dto.resumoNumerico().concluidas());
+            assertEquals(3, dto.resumoNumerico().restantes());
+            assertEquals(3, dto.resumoNumerico().confirmadas());
+            assertEquals(1, dto.resumoNumerico().pendentesConfirmacao());
+            assertEquals(1, dto.resumoNumerico().canceladas());
+
+            // Próxima consulta e consultas restantes (pseudonimização LGPD estrita)
+            assertEquals(3, dto.consultasRestantes().size());
+            assertNotNull(dto.proximaConsulta());
+            assertEquals("Maria", dto.proximaConsulta().primeiroNomePaciente());
+            assertEquals("14:00", dto.proximaConsulta().horarioInicio());
+            assertEquals("15:00", dto.proximaConsulta().horarioFim());
+            assertEquals("Endodontia", dto.proximaConsulta().especialidade());
+            assertEquals(
+                    List.of("alergia a medicamentos", "reação prévia a anestesia local"),
+                    dto.proximaConsulta().alertasCriticos()
+            );
+            // Não deve incluir alertas da anamnese antiga nem texto livre
+            assertFalse(dto.proximaConsulta().alertasCriticos().contains("paciente gestante"));
+            assertTrue(dto.proximaConsulta().alertasCriticos().stream().noneMatch(a -> a.contains("Dipirona")));
+
+            AlexaResumoDiaDto.ConsultaResumoItem itemJoao = dto.consultasRestantes().get(1);
+            assertEquals("João", itemJoao.primeiroNomePaciente());
+            assertEquals(
+                    List.of("pressão arterial alterada", "histórico de sangramento excessivo"),
+                    itemJoao.alertasCriticos()
+            );
+            assertTrue(itemJoao.alertasCriticos().stream().noneMatch(a -> a.contains("Hipertensão")));
+
+            AlexaResumoDiaDto.ConsultaResumoItem itemAna = dto.consultasRestantes().get(2);
+            assertEquals("Ana", itemAna.primeiroNomePaciente());
+            assertTrue(itemAna.alertasCriticos().isEmpty());
+
+            // Maior janela livre: 15:00 -> 16:00 (60 min) vs 16:45 -> 17:00 (15 min)
+            assertNotNull(dto.maiorJanelaLivre());
+            assertEquals("15:00", dto.maiorJanelaLivre().inicio());
+            assertEquals("16:00", dto.maiorJanelaLivre().fim());
+            assertEquals(60L, dto.maiorJanelaLivre().duracaoMinutos());
+
+            // Garante busca em lote única (sem N+1)
+            verify(anamneseRepository, times(1)).findByFkCliente_IdClienteInOrderByDataAnamneseDesc(any());
+            verify(anamneseRepository, never()).findByFkCliente_IdClienteOrderByDataAnamneseDesc(any());
+        }
+
+        @Test
+        @DisplayName("Deve retornar maiorJanelaLivre nula quando todos os intervalos entre consultas restantes forem menores que 45 minutos")
+        void deveRetornarJanelaLivreNulaQuandoMenorQue45Minutos() {
+            UsuarioAlexa vinculo = criarVinculoDentista(10L, "Dra. Paula Lima", "amzn1.alexa.paula");
+            Usuario dentista = vinculo.getUsuario();
+            LocalDate data = LocalDate.of(2026, 12, 3);
+            LocalTime agora = LocalTime.of(18, 10);
+
+            Cliente c1 = new Cliente();
+            c1.setIdCliente(201L);
+            c1.setNome("Lucas Mendes");
+
+            Cliente c2 = new Cliente();
+            c2.setIdCliente(202L);
+            c2.setNome("Carla Dias");
+
+            List<Consulta> consultas = List.of(
+                    criarConsulta(10L, c1, dentista, data, LocalTime.of(18, 30), LocalTime.of(19, 0), "CONFIRMADA", "Limpeza"),
+                    criarConsulta(11L, c2, dentista, data, LocalTime.of(19, 30), LocalTime.of(20, 0), "CONFIRMADA", "Retorno")
+            );
+
+            when(usuarioAlexaRepository.findByAlexaUserIdAndAtivoTrue("amzn1.alexa.paula"))
+                    .thenReturn(Optional.of(vinculo));
+            when(consultaRepository.findTodasConsultasDoDiaComDetalhes(10L, data))
+                    .thenReturn(consultas);
+            when(anamneseRepository.findByFkCliente_IdClienteInOrderByDataAnamneseDesc(any()))
+                    .thenReturn(Collections.emptyList());
+
+            AlexaResumoDiaDto dto = alexaService.obterConsultasHoje("amzn1.alexa.paula", null, data, agora);
+
+            assertEquals("NOITE", dto.periodoDia());
+            assertEquals("Paula", dto.dentistaPrimeiroNome());
+            assertNull(dto.maiorJanelaLivre());
+            assertEquals(2, dto.resumoNumerico().restantes());
+        }
+    }
 }
