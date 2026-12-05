@@ -1,7 +1,5 @@
 package com.lumina.backend.service.anamnese;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lumina.backend.dto.anamnese.AnamneseMapper;
 import com.lumina.backend.dto.anamnese.OcrRespostaDTO;
 import com.lumina.backend.exception.AnamneseVazioException;
@@ -10,20 +8,21 @@ import com.lumina.backend.exception.FormatoArquivoInvalidoException;
 import com.lumina.backend.model.Anamnese;
 import com.lumina.backend.model.Cliente;
 import com.lumina.backend.repository.AnamneseRepository;
-import com.lumina.backend.service.gemini.GeminiAIService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.core.SdkBytes;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.textract.TextractClient;
 import software.amazon.awssdk.services.textract.model.BlockType;
 import software.amazon.awssdk.services.textract.model.DetectDocumentTextRequest;
 import software.amazon.awssdk.services.textract.model.DetectDocumentTextResponse;
 import software.amazon.awssdk.services.textract.model.Document;
-import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -41,13 +40,18 @@ public class AnamneseService {
 
     private final AnamneseRepository repository;
     private final TextractClient textractClient;
-    private final GeminiAIService geminiAIService;
-    private AnamneseMapper anamneseMapper;
+    private final OcrPipelineGateway ocrPipelineGateway;
+    private final AnamneseMapper anamneseMapper;
 
-    public AnamneseService(AnamneseRepository repository, TextractClient textractClient, GeminiAIService geminiAIService,  AnamneseMapper anamneseMapper) {
+    public AnamneseService(
+            AnamneseRepository repository,
+            TextractClient textractClient,
+            OcrPipelineGateway ocrPipelineGateway,
+            AnamneseMapper anamneseMapper
+    ) {
         this.repository = repository;
         this.textractClient = textractClient;
-        this.geminiAIService = geminiAIService;
+        this.ocrPipelineGateway = ocrPipelineGateway;
         this.anamneseMapper = anamneseMapper;
     }
 
@@ -58,7 +62,7 @@ public class AnamneseService {
 
         log.trace("Processando imagem da anamnese no OCR");
 
-        if(file == null || file.isEmpty()){
+        if (file == null || file.isEmpty()) {
             throw new AnamneseVazioException("Arquivo não encontrado.");
         }
 
@@ -72,60 +76,17 @@ public class AnamneseService {
         }
 
         byte[] bytes = file.getBytes();
-
-        DetectDocumentTextRequest request =
-                DetectDocumentTextRequest.builder()
-                        .document(
-                                Document.builder()
-                                        .bytes(
-                                                SdkBytes.fromByteArray(bytes)
-                                        )
-                                        .build()
-                        )
-                        .build();
-
-        String retornoApi;
-        try {
-            DetectDocumentTextResponse response =
-                    textractClient.detectDocumentText(
-                            request
-                    );
-
-            String ocr =
-                    response.blocks()
-                            .stream()
-                            .filter(
-                                    block ->
-                                            block.blockType() == BlockType.LINE
-                            )
-                            .map(
-                                    block -> block.text()
-                            )
-                            .collect(
-                                    Collectors.joining("\n")
-                            );
-
-            log.trace("Transformando as informações da OCR em Json");
-            retornoApi = geminiAIService.transformarEmJson(ocr);
-        } catch (software.amazon.awssdk.core.exception.SdkException ex) {
-            log.warn("AWS Textract indisponível ({}); utilizando leitura direta via Gemini 2.5 Flash.", ex.getMessage());
-            retornoApi = geminiAIService.transformarImagemEmJson(bytes, contentType);
-        }
-
-        ObjectMapper mapper = new ObjectMapper();
-        log.trace("Limpando os dados divergentes");
-        JsonNode json = geminiAIService.limparJsonGemini(retornoApi);
-        log.trace("Realizando insert no banco de dados");
-
-        if (json == null || json.isNull() || json.isEmpty()) {
-            throw new FormatoArquivoInvalidoException("Resposta do processamento de IA inválida ou vazia.");
-        }
+        String correlationId = UUID.randomUUID().toString();
 
         OcrRespostaDTO.FichaAnamneseWrapperDTO ficha;
         try {
-            ficha = mapper.treeToValue(json, OcrRespostaDTO.FichaAnamneseWrapperDTO.class);
-        } catch (RuntimeException e) {
-            throw new FormatoArquivoInvalidoException("Estrutura do JSON retornado pela IA é inválida.");
+            String ocr = extrairTextoTextract(bytes);
+            log.trace("OCR [{}]: Encaminhando texto extraído para o pipeline de IA", correlationId);
+            ficha = ocrPipelineGateway.processarTextoOcr(ocr, correlationId);
+        } catch (SdkException ex) {
+            log.warn("OCR [{}]: AWS Textract indisponível ({}); acionando fallback Vision via Lambda.",
+                    correlationId, ex.getMessage());
+            ficha = ocrPipelineGateway.processarFallbackImagem(bytes, contentType, correlationId);
         }
 
         if (ficha == null || ficha.fichaAnamnese() == null || ficha.fichaAnamnese().perguntas() == null) {
@@ -164,7 +125,24 @@ public class AnamneseService {
             anamnese.setFkCliente(cliente);
         }
 
+        log.trace("Realizando insert no banco de dados");
         return repository.save(anamnese);
+    }
+
+    private String extrairTextoTextract(byte[] bytes) {
+        DetectDocumentTextRequest request = DetectDocumentTextRequest.builder()
+                .document(Document.builder()
+                        .bytes(SdkBytes.fromByteArray(bytes))
+                        .build())
+                .build();
+
+        DetectDocumentTextResponse response = textractClient.detectDocumentText(request);
+
+        return response.blocks()
+                .stream()
+                .filter(block -> block.blockType() == BlockType.LINE)
+                .map(block -> block.text())
+                .collect(Collectors.joining("\n"));
     }
 
     private Boolean getRespostaSim(OcrRespostaDTO.DetalheRespostaDTO detalhe) {
@@ -179,8 +157,7 @@ public class AnamneseService {
         return processImage(file, null);
     }
 
-
-    public Anamnese buscarPorId(Integer id){
+    public Anamnese buscarPorId(Integer id) {
         return repository.findById(id)
                 .orElseThrow(() -> new EntidadeNaoEncontradaException("Anamnese não encontrada!"));
     }

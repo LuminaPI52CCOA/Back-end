@@ -5,9 +5,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.lambda.LambdaClient;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.textract.TextractClient;
+
+import java.time.Duration;
 
 @Configuration
 public class AwsConfig {
@@ -35,6 +38,17 @@ public class AwsConfig {
         return S3Presigner.builder()
                 .region(Region.of(awsRegion))
                 .credentialsProvider(DefaultCredentialsProvider.create())
+                .build();
+    }
+
+    @Bean
+    public LambdaClient lambdaClient() {
+        return LambdaClient.builder()
+                .region(Region.of(awsRegion))
+                .credentialsProvider(DefaultCredentialsProvider.create())
+                .overrideConfiguration(cfg -> cfg
+                        .apiCallTimeout(Duration.ofSeconds(55))
+                        .apiCallAttemptTimeout(Duration.ofSeconds(55)))
                 .build();
     }
 }
