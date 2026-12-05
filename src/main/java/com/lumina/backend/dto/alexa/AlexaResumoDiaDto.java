@@ -5,9 +5,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalTime;
 import java.util.List;
 
-@Schema(description = "Resumo da agenda do dia para a Alexa")
+@Schema(description = "Resumo da agenda do dia (hoje ou amanhã) para a Alexa")
 public record AlexaResumoDiaDto(
-        @Schema(description = "Quantidade total de consultas agendadas para hoje", example = "8")
+        @Schema(description = "Quantidade total de consultas agendadas para o dia consultado", example = "8")
         int totalConsultas,
         @Schema(description = "Horário da primeira consulta do dia", example = "09:00:00")
         LocalTime primeiroHorario,
@@ -21,6 +21,8 @@ public record AlexaResumoDiaDto(
         String mensagemVoz,
         @Schema(description = "Primeiro nome do dentista", example = "Carlos")
         String dentistaPrimeiroNome,
+        @Schema(description = "Tipo do dia consultado (HOJE ou AMANHA)", example = "HOJE")
+        String tipoDia,
         @Schema(description = "Data de referência da agenda (ISO-8601)", example = "2026-12-03")
         String dataReferencia,
         @Schema(description = "Hora atual de referência (HH:mm)", example = "13:45")
@@ -29,7 +31,7 @@ public record AlexaResumoDiaDto(
         String periodoDia,
         @Schema(description = "Contagens consolidadas das consultas do dia")
         ResumoNumerico resumoNumerico,
-        @Schema(description = "Detalhes minimizados da próxima consulta restante")
+        @Schema(description = "Detalhes minimizados da próxima consulta restante (ou primeira consulta de amanhã)")
         ConsultaResumoItem proximaConsulta,
         @Schema(description = "Lista de consultas restantes no dia (minimizadas para LGPD)")
         List<ConsultaResumoItem> consultasRestantes,
@@ -45,7 +47,7 @@ public record AlexaResumoDiaDto(
             String mensagemVoz
     ) {
         this(totalConsultas, primeiroHorario, ultimoHorario, proximoPaciente, proximoHorario, mensagemVoz,
-                null, null, null, null, null, null, List.of(), null);
+                null, "HOJE", null, null, null, null, null, List.of(), null);
     }
 
     @Schema(description = "Resumo numérico das consultas do dia")
