@@ -318,7 +318,27 @@ public class ConsultaController {
     public ResponseEntity<AlexaResumoDiaDto> obterConsultasHoje(
             @RequestHeader(value = "X-Alexa-User-Id", required = false) String alexaUserId) {
         Long usuarioAuthId = obterUsuarioIdAutenticado();
-        return ResponseEntity.ok(alexaService.obterConsultasHoje(alexaUserId, usuarioAuthId));
+        return ResponseEntity.ok(alexaService.obterResumoDia(
+                alexaUserId,
+                usuarioAuthId,
+                LocalDate.now(AlexaService.ZONE_SAO_PAULO)
+        ));
+    }
+
+    @GetMapping("/amanha")
+    @Operation(summary = "Busca resumo das consultas de amanhã para a Alexa", description = "Retorna o planejamento completo das consultas de amanhã do dentista.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Resumo de amanhã retornado com sucesso",
+                    content = @Content(schema = @Schema(implementation = AlexaResumoDiaDto.class)))
+    })
+    public ResponseEntity<AlexaResumoDiaDto> obterConsultasAmanha(
+            @RequestHeader(value = "X-Alexa-User-Id", required = false) String alexaUserId) {
+        Long usuarioAuthId = obterUsuarioIdAutenticado();
+        return ResponseEntity.ok(alexaService.obterResumoDia(
+                alexaUserId,
+                usuarioAuthId,
+                LocalDate.now(AlexaService.ZONE_SAO_PAULO).plusDays(1)
+        ));
     }
 
     @GetMapping("/proxima/anamnese")
