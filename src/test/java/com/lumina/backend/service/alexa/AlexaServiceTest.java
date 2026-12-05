@@ -415,6 +415,7 @@ class AlexaServiceTest {
             assertNull(dto.proximoHorario());
             assertEquals("Doutor Carlos, você não possui consultas agendadas para hoje.", dto.mensagemVoz());
             assertEquals("Carlos", dto.dentistaPrimeiroNome());
+            assertEquals("HOJE", dto.tipoDia());
             assertEquals("2026-12-03", dto.dataReferencia());
             assertEquals("08:30", dto.horaAtual());
             assertEquals("MANHA", dto.periodoDia());
@@ -503,6 +504,7 @@ class AlexaServiceTest {
 
             // Metadados temporais
             assertEquals("Carlos", dto.dentistaPrimeiroNome());
+            assertEquals("HOJE", dto.tipoDia());
             assertEquals("2026-12-03", dto.dataReferencia());
             assertEquals("13:45", dto.horaAtual());
             assertEquals("TARDE", dto.periodoDia());
@@ -585,8 +587,119 @@ class AlexaServiceTest {
 
             assertEquals("NOITE", dto.periodoDia());
             assertEquals("Paula", dto.dentistaPrimeiroNome());
+            assertEquals("HOJE", dto.tipoDia());
             assertNull(dto.maiorJanelaLivre());
             assertEquals(2, dto.resumoNumerico().restantes());
+        }
+
+        @Test
+        @DisplayName("Dia de amanhã sem consultas (total == 0) deve retornar tipoDia AMANHA e mensagemVoz no futuro")
+        void deveRetornarResumoQuandoAmanhaSemConsultas() {
+            UsuarioAlexa vinculo = criarVinculoDentista(10L, "Dr. Carlos Eduardo", "amzn1.alexa.carlos");
+            LocalDate hoje = LocalDate.of(2026, 12, 5);
+            LocalDate amanha = LocalDate.of(2026, 12, 6);
+            LocalTime agora = LocalTime.of(19, 30);
+
+            when(usuarioAlexaRepository.findByAlexaUserIdAndAtivoTrue("amzn1.alexa.carlos"))
+                    .thenReturn(Optional.of(vinculo));
+            when(consultaRepository.findTodasConsultasDoDiaComDetalhes(10L, amanha))
+                    .thenReturn(Collections.emptyList());
+
+            AlexaResumoDiaDto dto = alexaService.obterResumoDia("amzn1.alexa.carlos", null, amanha, hoje, agora);
+
+            assertEquals(0, dto.totalConsultas());
+            assertEquals("AMANHA", dto.tipoDia());
+            assertEquals("2026-12-06", dto.dataReferencia());
+            assertEquals("19:30", dto.horaAtual());
+            assertEquals("NOITE", dto.periodoDia());
+            assertEquals("Carlos", dto.dentistaPrimeiroNome());
+            assertEquals("Doutor Carlos, você não possui consultas agendadas para amanhã.", dto.mensagemVoz());
+            assertNotNull(dto.resumoNumerico());
+            assertEquals(0, dto.resumoNumerico().total());
+            assertEquals(0, dto.resumoNumerico().concluidas());
+            assertEquals(0, dto.resumoNumerico().restantes());
+            assertNull(dto.proximaConsulta());
+            assertTrue(dto.consultasRestantes().isEmpty());
+            verifyNoInteractions(anamneseRepository);
+        }
+
+        @Test
+        @DisplayName("Dia de amanhã com consultas deve retornar concluidas == 0, todas não-canceladas em restantes e proximaConsulta igual à 1ª de amanhã")
+        void deveCalcularResumoDeAmanhaComConcluidasZeroEPrimeiraConsulta() {
+            UsuarioAlexa vinculo = criarVinculoDentista(10L, "Carlos Silva", "amzn1.alexa.carlos");
+            Usuario dentista = vinculo.getUsuario();
+            LocalDate hoje = LocalDate.of(2026, 12, 5);
+            LocalDate amanha = LocalDate.of(2026, 12, 6);
+            // Mesmo já sendo 19:00 de hoje, consultas às 09:00 de amanhã NÃO são concluídas!
+            LocalTime agora = LocalTime.of(19, 0);
+
+            Cliente maria = new Cliente();
+            maria.setIdCliente(301L);
+            maria.setNome("Maria Oliveira");
+
+            Cliente joao = new Cliente();
+            joao.setIdCliente(302L);
+            joao.setNome("João Santos");
+
+            Cliente cancelado = new Cliente();
+            cancelado.setIdCliente(303L);
+            cancelado.setNome("Pedro Lima");
+
+            List<Consulta> consultasAmanha = List.of(
+                    criarConsulta(20L, maria, dentista, amanha, LocalTime.of(9, 0), LocalTime.of(10, 0), "CONFIRMADA", "Endodontia"),
+                    criarConsulta(21L, cancelado, dentista, amanha, LocalTime.of(10, 30), LocalTime.of(11, 0), "CANCELADA", "Retorno"),
+                    criarConsulta(22L, joao, dentista, amanha, LocalTime.of(11, 30), LocalTime.of(12, 30), "AGENDADA", "Avaliação")
+            );
+
+            Anamnese anamneseMaria = new Anamnese();
+            anamneseMaria.setFkCliente(maria);
+            anamneseMaria.setAlergiaMedicamentos(true);
+            anamneseMaria.setDescricaoAlergiaMedicamentos("Penicilina");
+
+            when(usuarioAlexaRepository.findByAlexaUserIdAndAtivoTrue("amzn1.alexa.carlos"))
+                    .thenReturn(Optional.of(vinculo));
+            when(consultaRepository.findTodasConsultasDoDiaComDetalhes(10L, amanha))
+                    .thenReturn(consultasAmanha);
+            when(anamneseRepository.findByFkCliente_IdClienteInOrderByDataAnamneseDesc(any()))
+                    .thenReturn(List.of(anamneseMaria));
+
+            AlexaResumoDiaDto dto = alexaService.obterResumoDia("amzn1.alexa.carlos", null, amanha, hoje, agora);
+
+            assertEquals("AMANHA", dto.tipoDia());
+            assertEquals("2026-12-06", dto.dataReferencia());
+            assertEquals("NOITE", dto.periodoDia());
+            assertEquals(3, dto.totalConsultas());
+            assertEquals(LocalTime.of(9, 0), dto.primeiroHorario());
+            assertEquals(LocalTime.of(12, 30), dto.ultimoHorario());
+            assertEquals("Maria", dto.proximoPaciente());
+            assertEquals(LocalTime.of(9, 0), dto.proximoHorario());
+
+            // Concluídas sempre 0 para amanhã; todas as não-canceladas em restantes
+            assertEquals(3, dto.resumoNumerico().total());
+            assertEquals(0, dto.resumoNumerico().concluidas());
+            assertEquals(2, dto.resumoNumerico().restantes());
+            assertEquals(1, dto.resumoNumerico().confirmadas());
+            assertEquals(1, dto.resumoNumerico().pendentesConfirmacao());
+            assertEquals(1, dto.resumoNumerico().canceladas());
+
+            assertNotNull(dto.proximaConsulta());
+            assertEquals("Maria", dto.proximaConsulta().primeiroNomePaciente());
+            assertEquals("09:00", dto.proximaConsulta().horarioInicio());
+            assertEquals(List.of("alergia a medicamentos"), dto.proximaConsulta().alertasCriticos());
+            assertTrue(dto.proximaConsulta().alertasCriticos().stream().noneMatch(a -> a.contains("Penicilina")));
+
+            // Maior janela livre entre 10:00 (fim Maria) e 11:30 (início João) = 90 min
+            assertNotNull(dto.maiorJanelaLivre());
+            assertEquals("10:00", dto.maiorJanelaLivre().inicio());
+            assertEquals("11:30", dto.maiorJanelaLivre().fim());
+            assertEquals(90L, dto.maiorJanelaLivre().duracaoMinutos());
+
+            assertEquals(
+                    "Doutor Carlos, para amanhã você tem 2 consultas agendadas, começando às 09 horas e 00 minutos com Maria.",
+                    dto.mensagemVoz()
+            );
+
+            verify(anamneseRepository, times(1)).findByFkCliente_IdClienteInOrderByDataAnamneseDesc(any());
         }
     }
 }

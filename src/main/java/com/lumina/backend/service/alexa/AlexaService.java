@@ -233,12 +233,21 @@ public class AlexaService {
 
     @Transactional(readOnly = true)
     public AlexaResumoDiaDto obterConsultasHoje(String alexaUserId, Long idUsuarioAutenticado) {
-        return obterConsultasHoje(
-                alexaUserId,
-                idUsuarioAutenticado,
-                LocalDate.now(ZONE_SAO_PAULO),
-                LocalTime.now(ZONE_SAO_PAULO)
-        );
+        LocalDate hoje = LocalDate.now(ZONE_SAO_PAULO);
+        return obterResumoDia(alexaUserId, idUsuarioAutenticado, hoje, hoje, LocalTime.now(ZONE_SAO_PAULO));
+    }
+
+    @Transactional(readOnly = true)
+    public AlexaResumoDiaDto obterConsultasAmanha(String alexaUserId, Long idUsuarioAutenticado) {
+        LocalDate hoje = LocalDate.now(ZONE_SAO_PAULO);
+        return obterResumoDia(alexaUserId, idUsuarioAutenticado, hoje.plusDays(1), hoje, LocalTime.now(ZONE_SAO_PAULO));
+    }
+
+    @Transactional(readOnly = true)
+    public AlexaResumoDiaDto obterResumoDia(String alexaUserId, Long idUsuarioAutenticado, LocalDate dataAlvo) {
+        LocalDate hoje = LocalDate.now(ZONE_SAO_PAULO);
+        LocalDate destino = (dataAlvo != null) ? dataAlvo : hoje;
+        return obterResumoDia(alexaUserId, idUsuarioAutenticado, destino, hoje, LocalTime.now(ZONE_SAO_PAULO));
     }
 
     AlexaResumoDiaDto obterConsultasHoje(
@@ -247,16 +256,30 @@ public class AlexaService {
             LocalDate hoje,
             LocalTime agora
     ) {
+        return obterResumoDia(alexaUserId, idUsuarioAutenticado, hoje, hoje, agora);
+    }
+
+    AlexaResumoDiaDto obterResumoDia(
+            String alexaUserId,
+            Long idUsuarioAutenticado,
+            LocalDate dataAlvo,
+            LocalDate hoje,
+            LocalTime agora
+    ) {
         Usuario dentista = resolverDentista(alexaUserId, idUsuarioAutenticado);
         String dentistaPrimeiroNome = extrairPrimeiroNomeDentista(dentista.getNome());
-        String dataReferencia = hoje.toString();
+        boolean isAmanha = dataAlvo.isAfter(hoje);
+        String tipoDia = isAmanha ? "AMANHA" : "HOJE";
+        String dataReferencia = dataAlvo.toString();
         String horaAtual = agora.format(FORMATO_HH_MM);
         String periodoDia = calcularPeriodoDia(agora);
+        String saudacaoDentista = dentistaPrimeiroNome.isBlank() ? "Doutor" : "Doutor " + dentistaPrimeiroNome;
 
-        List<Consulta> consultas = consultaRepository.findTodasConsultasDoDiaComDetalhes(dentista.getIdUsuario(), hoje);
+        List<Consulta> consultas = consultaRepository.findTodasConsultasDoDiaComDetalhes(dentista.getIdUsuario(), dataAlvo);
         if (consultas == null || consultas.isEmpty()) {
-            String saudacaoDentista = dentistaPrimeiroNome.isBlank() ? "Doutor" : "Doutor " + dentistaPrimeiroNome;
-            String msgVoz = String.format("%s, você não possui consultas agendadas para hoje.", saudacaoDentista);
+            String msgVoz = isAmanha
+                    ? String.format("%s, você não possui consultas agendadas para amanhã.", saudacaoDentista)
+                    : String.format("%s, você não possui consultas agendadas para hoje.", saudacaoDentista);
             AlexaResumoDiaDto.ResumoNumerico resumoZerado = new AlexaResumoDiaDto.ResumoNumerico(0, 0, 0, 0, 0, 0);
             return new AlexaResumoDiaDto(
                     0,
@@ -266,6 +289,7 @@ public class AlexaService {
                     null,
                     msgVoz,
                     dentistaPrimeiroNome,
+                    tipoDia,
                     dataReferencia,
                     horaAtual,
                     periodoDia,
@@ -299,7 +323,7 @@ public class AlexaService {
                 confirmadas++;
             }
 
-            if (isConsultaConcluida(consulta, statusNorm, agora)) {
+            if (!isAmanha && isConsultaConcluida(consulta, statusNorm, agora)) {
                 concluidas++;
             } else {
                 consultasRestantesEntidades.add(consulta);
@@ -362,17 +386,14 @@ public class AlexaService {
                 canceladas
         );
 
-        String saudacaoDentista = dentistaPrimeiroNome.isBlank() ? "Doutor" : "Doutor " + dentistaPrimeiroNome;
-        StringBuilder msg = new StringBuilder();
-        msg.append(String.format("%s, você tem %d consulta%s agendada%s hoje.",
-                saudacaoDentista, total, (total > 1 ? "s" : ""), (total > 1 ? "s" : "")));
-
-        if (proximoPaciente != null && proximoHorario != null) {
-            msg.append(String.format(" A próxima é às %02d horas e %02d minutos com %s.",
-                    proximoHorario.getHour(), proximoHorario.getMinute(), proximoPaciente));
-        } else {
-            msg.append(" Todas as consultas agendadas para hoje já foram concluídas ou já iniciaram.");
-        }
+        String mensagemVoz = montarMensagemVozFallback(
+                saudacaoDentista,
+                isAmanha,
+                total,
+                consultasRestantes.size(),
+                proximoPaciente,
+                proximoHorario
+        );
 
         return new AlexaResumoDiaDto(
                 total,
@@ -380,8 +401,9 @@ public class AlexaService {
                 ultimoHorario,
                 proximoPaciente,
                 proximoHorario,
-                msg.toString(),
+                mensagemVoz,
                 dentistaPrimeiroNome,
+                tipoDia,
                 dataReferencia,
                 horaAtual,
                 periodoDia,
@@ -390,6 +412,45 @@ public class AlexaService {
                 consultasRestantes,
                 maiorJanelaLivre
         );
+    }
+
+    private static String montarMensagemVozFallback(
+            String saudacaoDentista,
+            boolean isAmanha,
+            int total,
+            int restantes,
+            String proximoPaciente,
+            LocalTime proximoHorario
+    ) {
+        if (isAmanha) {
+            if (proximoPaciente != null && proximoHorario != null) {
+                int qtdAtivas = restantes;
+                String plural = qtdAtivas > 1 ? "s" : "";
+                return String.format(
+                        "%s, para amanhã você tem %d consulta%s agendada%s, começando às %02d horas e %02d minutos com %s.",
+                        saudacaoDentista, qtdAtivas, plural, plural,
+                        proximoHorario.getHour(), proximoHorario.getMinute(), proximoPaciente
+                );
+            }
+            String plural = total > 1 ? "s" : "";
+            return String.format(
+                    "%s, para amanhã você não possui consultas ativas agendadas; todas as %d consulta%s registradas estão canceladas.",
+                    saudacaoDentista, total, plural
+            );
+        }
+
+        String plural = total > 1 ? "s" : "";
+        StringBuilder msg = new StringBuilder();
+        msg.append(String.format("%s, você tem %d consulta%s agendada%s hoje.",
+                saudacaoDentista, total, plural, plural));
+
+        if (proximoPaciente != null && proximoHorario != null) {
+            msg.append(String.format(" A próxima é às %02d horas e %02d minutos com %s.",
+                    proximoHorario.getHour(), proximoHorario.getMinute(), proximoPaciente));
+        } else {
+            msg.append(" Todas as consultas agendadas para hoje já foram concluídas ou já iniciaram.");
+        }
+        return msg.toString();
     }
 
     private Map<Long, Anamnese> carregarAnamnesesMaisRecentesEmLote(List<Consulta> consultasRestantes) {
