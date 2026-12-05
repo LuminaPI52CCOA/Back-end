@@ -21,9 +21,12 @@ jwt.secret=${JWT_SECRET:minha-chave-secreta-padrao-desenvolvimento}
 jwt.cookie.secure=${JWT_COOKIE_SECURE:false}
 
 # =============================================================================
-# Integracao Google Gemini AI
+# Pipeline OCR de Anamnese (lambda em dev/prod; local para dev offline com Gemini direto)
 # =============================================================================
-gemini.api.key=${GEMINI_API_KEY:test-gemini-key}
+lumina.ocr.mode=${LUMINA_OCR_MODE:lambda}
+aws.lambda.ocr-corrigir-name=${AWS_LAMBDA_OCR_CORRIGIR_NAME:lumina-ocr-corrigir-transcricao-dev}
+# Opcional: usado apenas quando lumina.ocr.mode=local
+gemini.api.key=${GEMINI_API_KEY:}
 
 # =============================================================================
 # Configuracoes AWS

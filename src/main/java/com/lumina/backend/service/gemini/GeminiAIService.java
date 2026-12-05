@@ -34,7 +34,7 @@ public class GeminiAIService {
     private static final String PROMPT_ANAMNESE_VISION = "prompts/anamnese_vision.txt";
     private static final String OCR_PLACEHOLDER = "{{OCR_TEXT}}";
 
-    @Value("${gemini.api.key}")
+    @Value("${gemini.api.key:}")
     private String apiKey;
 
     private final RestClient restClient;
