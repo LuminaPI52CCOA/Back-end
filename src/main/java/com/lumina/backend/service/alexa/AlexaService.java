@@ -16,20 +16,33 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 @Slf4j
 @Service
 public class AlexaService {
 
     public static final ZoneId ZONE_SAO_PAULO = ZoneId.of("America/Sao_Paulo");
+    private static final Locale LOCALE_PT_BR = Locale.forLanguageTag("pt-BR");
+    private static final DateTimeFormatter FORMATO_HH_MM = DateTimeFormatter.ofPattern("HH:mm");
+    private static final long JANELA_LIVRE_MINIMA_MINUTOS = 45L;
+    private static final Set<String> STATUS_CANCELADA = Set.of("CANCELADA", "CANCELADO");
+    private static final Set<String> STATUS_CONCLUIDA = Set.of("CONCLUIDA", "FINALIZADA");
+    private static final Set<String> PREFIXOS_HONORIFICOS = Set.of("dr", "dr.", "dra", "dra.", "doutor", "doutora");
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final UsuarioAlexaRepository usuarioAlexaRepository;
@@ -218,33 +231,141 @@ public class AlexaService {
         );
     }
 
+    @Transactional(readOnly = true)
     public AlexaResumoDiaDto obterConsultasHoje(String alexaUserId, Long idUsuarioAutenticado) {
+        return obterConsultasHoje(
+                alexaUserId,
+                idUsuarioAutenticado,
+                LocalDate.now(ZONE_SAO_PAULO),
+                LocalTime.now(ZONE_SAO_PAULO)
+        );
+    }
+
+    AlexaResumoDiaDto obterConsultasHoje(
+            String alexaUserId,
+            Long idUsuarioAutenticado,
+            LocalDate hoje,
+            LocalTime agora
+    ) {
         Usuario dentista = resolverDentista(alexaUserId, idUsuarioAutenticado);
-        LocalDate hoje = LocalDate.now(ZONE_SAO_PAULO);
-        LocalTime agora = LocalTime.now(ZONE_SAO_PAULO);
+        String dentistaPrimeiroNome = extrairPrimeiroNomeDentista(dentista.getNome());
+        String dataReferencia = hoje.toString();
+        String horaAtual = agora.format(FORMATO_HH_MM);
+        String periodoDia = calcularPeriodoDia(agora);
 
-        List<Consulta> consultas = consultaRepository.findConsultasDoDia(dentista.getIdUsuario(), hoje);
-
-        if (consultas.isEmpty()) {
-            String msgVoz = String.format("Doutor %s, você não possui consultas agendadas para hoje.", dentista.getNome());
-            return new AlexaResumoDiaDto(0, null, null, null, null, msgVoz);
+        List<Consulta> consultas = consultaRepository.findTodasConsultasDoDiaComDetalhes(dentista.getIdUsuario(), hoje);
+        if (consultas == null || consultas.isEmpty()) {
+            String saudacaoDentista = dentistaPrimeiroNome.isBlank() ? "Doutor" : "Doutor " + dentistaPrimeiroNome;
+            String msgVoz = String.format("%s, você não possui consultas agendadas para hoje.", saudacaoDentista);
+            AlexaResumoDiaDto.ResumoNumerico resumoZerado = new AlexaResumoDiaDto.ResumoNumerico(0, 0, 0, 0, 0, 0);
+            return new AlexaResumoDiaDto(
+                    0,
+                    null,
+                    null,
+                    null,
+                    null,
+                    msgVoz,
+                    dentistaPrimeiroNome,
+                    dataReferencia,
+                    horaAtual,
+                    periodoDia,
+                    resumoZerado,
+                    null,
+                    Collections.emptyList(),
+                    null
+            );
         }
 
         int total = consultas.size();
-        LocalTime primeiroHorario = consultas.get(0).getHorarioInicio();
-        LocalTime ultimoHorario = consultas.get(consultas.size() - 1).getHorarioInicio();
+        int concluidas = 0;
+        int canceladas = 0;
+        int confirmadas = 0;
+        int pendentesConfirmacao = 0;
 
-        // Encontra a próxima a partir de agora
-        Optional<Consulta> proximaOpt = consultas.stream()
-                .filter(c -> !c.getHorarioInicio().isBefore(agora))
-                .findFirst();
+        List<Consulta> naoCanceladas = new ArrayList<>();
+        List<Consulta> consultasRestantesEntidades = new ArrayList<>();
 
-        String proximoPaciente = proximaOpt.map(c -> c.getCliente().getNome()).orElse(null);
-        LocalTime proximoHorario = proximaOpt.map(Consulta::getHorarioInicio).orElse(null);
+        for (Consulta consulta : consultas) {
+            String statusNorm = normalizarStatus(consulta.getStatus());
 
+            if (STATUS_CANCELADA.contains(statusNorm)) {
+                canceladas++;
+                continue;
+            }
+
+            naoCanceladas.add(consulta);
+
+            if ("CONFIRMADA".equals(statusNorm)) {
+                confirmadas++;
+            }
+
+            if (isConsultaConcluida(consulta, statusNorm, agora)) {
+                concluidas++;
+            } else {
+                consultasRestantesEntidades.add(consulta);
+                if (statusNorm.isEmpty() || "AGENDADA".equals(statusNorm)) {
+                    pendentesConfirmacao++;
+                }
+            }
+        }
+
+        Map<Long, Anamnese> anamneseMaisRecentePorCliente = carregarAnamnesesMaisRecentesEmLote(consultasRestantesEntidades);
+
+        List<AlexaResumoDiaDto.ConsultaResumoItem> consultasRestantes = new ArrayList<>(consultasRestantesEntidades.size());
+        for (Consulta consulta : consultasRestantesEntidades) {
+            Cliente cliente = consulta.getCliente();
+            String primeiroNomePaciente = (cliente != null && cliente.getNome() != null && !cliente.getNome().isBlank())
+                    ? extrairPrimeiroNome(cliente.getNome())
+                    : "Paciente";
+
+            Anamnese anamnese = (cliente != null && cliente.getIdCliente() != null)
+                    ? anamneseMaisRecentePorCliente.get(cliente.getIdCliente())
+                    : null;
+
+            List<String> alertasCriticos = extrairAlertasCriticosPadronizados(anamnese);
+            String statusNorm = normalizarStatus(consulta.getStatus());
+            String statusExibicao = statusNorm.isEmpty() ? "AGENDADA" : statusNorm;
+            String especialidade = (consulta.getEspecialidade() != null && consulta.getEspecialidade().getNome() != null)
+                    ? consulta.getEspecialidade().getNome()
+                    : null;
+
+            consultasRestantes.add(new AlexaResumoDiaDto.ConsultaResumoItem(
+                    formatarHoraMinuto(consulta.getHorarioInicio()),
+                    formatarHoraMinuto(consulta.getHorarioFim()),
+                    primeiroNomePaciente,
+                    statusExibicao,
+                    especialidade,
+                    alertasCriticos
+            ));
+        }
+
+        AlexaResumoDiaDto.ConsultaResumoItem proximaConsulta = consultasRestantes.isEmpty() ? null : consultasRestantes.get(0);
+        Consulta proximaConsultaEntidade = consultasRestantesEntidades.isEmpty() ? null : consultasRestantesEntidades.get(0);
+
+        List<Consulta> baseHorarios = naoCanceladas.isEmpty() ? consultas : naoCanceladas;
+        LocalTime primeiroHorario = baseHorarios.get(0).getHorarioInicio();
+        Consulta ultimaConsultaBase = baseHorarios.get(baseHorarios.size() - 1);
+        LocalTime ultimoHorario = ultimaConsultaBase.getHorarioFim() != null
+                ? ultimaConsultaBase.getHorarioFim()
+                : ultimaConsultaBase.getHorarioInicio();
+
+        String proximoPaciente = proximaConsulta != null ? proximaConsulta.primeiroNomePaciente() : null;
+        LocalTime proximoHorario = proximaConsultaEntidade != null ? proximaConsultaEntidade.getHorarioInicio() : null;
+
+        AlexaResumoDiaDto.JanelaLivre maiorJanelaLivre = calcularMaiorJanelaLivre(consultasRestantesEntidades);
+        AlexaResumoDiaDto.ResumoNumerico resumoNumerico = new AlexaResumoDiaDto.ResumoNumerico(
+                total,
+                concluidas,
+                consultasRestantes.size(),
+                confirmadas,
+                pendentesConfirmacao,
+                canceladas
+        );
+
+        String saudacaoDentista = dentistaPrimeiroNome.isBlank() ? "Doutor" : "Doutor " + dentistaPrimeiroNome;
         StringBuilder msg = new StringBuilder();
-        msg.append(String.format("Doutor %s, você tem %d consulta%s agendada%s hoje.",
-                dentista.getNome(), total, (total > 1 ? "s" : ""), (total > 1 ? "s" : "")));
+        msg.append(String.format("%s, você tem %d consulta%s agendada%s hoje.",
+                saudacaoDentista, total, (total > 1 ? "s" : ""), (total > 1 ? "s" : "")));
 
         if (proximoPaciente != null && proximoHorario != null) {
             msg.append(String.format(" A próxima é às %02d horas e %02d minutos com %s.",
@@ -253,7 +374,163 @@ public class AlexaService {
             msg.append(" Todas as consultas agendadas para hoje já foram concluídas ou já iniciaram.");
         }
 
-        return new AlexaResumoDiaDto(total, primeiroHorario, ultimoHorario, proximoPaciente, proximoHorario, msg.toString());
+        return new AlexaResumoDiaDto(
+                total,
+                primeiroHorario,
+                ultimoHorario,
+                proximoPaciente,
+                proximoHorario,
+                msg.toString(),
+                dentistaPrimeiroNome,
+                dataReferencia,
+                horaAtual,
+                periodoDia,
+                resumoNumerico,
+                proximaConsulta,
+                consultasRestantes,
+                maiorJanelaLivre
+        );
+    }
+
+    private Map<Long, Anamnese> carregarAnamnesesMaisRecentesEmLote(List<Consulta> consultasRestantes) {
+        if (consultasRestantes == null || consultasRestantes.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        Set<Long> clienteIds = new LinkedHashSet<>();
+        for (Consulta consulta : consultasRestantes) {
+            if (consulta.getCliente() != null && consulta.getCliente().getIdCliente() != null) {
+                clienteIds.add(consulta.getCliente().getIdCliente());
+            }
+        }
+
+        if (clienteIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        List<Anamnese> anamneses = anamneseRepository.findByFkCliente_IdClienteInOrderByDataAnamneseDesc(clienteIds);
+        if (anamneses == null || anamneses.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        Map<Long, Anamnese> maisRecentePorCliente = new LinkedHashMap<>();
+        for (Anamnese anamnese : anamneses) {
+            if (anamnese != null && anamnese.getFkCliente() != null && anamnese.getFkCliente().getIdCliente() != null) {
+                maisRecentePorCliente.putIfAbsent(anamnese.getFkCliente().getIdCliente(), anamnese);
+            }
+        }
+        return maisRecentePorCliente;
+    }
+
+    static List<String> extrairAlertasCriticosPadronizados(Anamnese ficha) {
+        if (ficha == null) {
+            return Collections.emptyList();
+        }
+
+        List<String> alertas = new ArrayList<>();
+        if (Boolean.TRUE.equals(ficha.getAlergiaMedicamentos())) {
+            alertas.add("alergia a medicamentos");
+        }
+        if (Boolean.TRUE.equals(ficha.getProblemaCardiaco())) {
+            alertas.add("problema cardíaco");
+        }
+        if (Boolean.FALSE.equals(ficha.getPressaoArterialNormal())) {
+            alertas.add("pressão arterial alterada");
+        }
+        if (Boolean.TRUE.equals(ficha.getSangramentoExcessivo())) {
+            alertas.add("histórico de sangramento excessivo");
+        }
+        if (Boolean.TRUE.equals(ficha.getReacaoAnestesiaLocal())) {
+            alertas.add("reação prévia a anestesia local");
+        }
+        if (Boolean.TRUE.equals(ficha.getGestante())) {
+            alertas.add("paciente gestante");
+        }
+        if (Boolean.TRUE.equals(ficha.getHistoricoDiabetes())) {
+            alertas.add("diabetes");
+        }
+        return alertas;
+    }
+
+    static String extrairPrimeiroNome(String nomeCompleto) {
+        if (nomeCompleto == null || nomeCompleto.isBlank()) {
+            return "";
+        }
+        String primeiroToken = nomeCompleto.trim().split("\\s+")[0];
+        return capitalizar(primeiroToken);
+    }
+
+    static String extrairPrimeiroNomeDentista(String nomeCompleto) {
+        if (nomeCompleto == null || nomeCompleto.isBlank()) {
+            return "";
+        }
+        String[] tokens = nomeCompleto.trim().split("\\s+");
+        if (tokens.length > 1 && PREFIXOS_HONORIFICOS.contains(tokens[0].toLowerCase(LOCALE_PT_BR))) {
+            return capitalizar(tokens[1]);
+        }
+        return capitalizar(tokens[0]);
+    }
+
+    private static String capitalizar(String token) {
+        if (token == null || token.isEmpty()) {
+            return "";
+        }
+        String minusculo = token.toLowerCase(LOCALE_PT_BR);
+        return minusculo.substring(0, 1).toUpperCase(LOCALE_PT_BR) + minusculo.substring(1);
+    }
+
+    static String calcularPeriodoDia(LocalTime hora) {
+        int h = hora.getHour();
+        if (h < 12) {
+            return "MANHA";
+        }
+        if (h < 18) {
+            return "TARDE";
+        }
+        return "NOITE";
+    }
+
+    private static String normalizarStatus(String status) {
+        return status == null ? "" : status.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private static boolean isConsultaConcluida(Consulta consulta, String statusNorm, LocalTime agora) {
+        if (STATUS_CONCLUIDA.contains(statusNorm)) {
+            return true;
+        }
+        LocalTime referenciaFim = consulta.getHorarioFim() != null ? consulta.getHorarioFim() : consulta.getHorarioInicio();
+        return referenciaFim != null && referenciaFim.isBefore(agora);
+    }
+
+    private static String formatarHoraMinuto(LocalTime horario) {
+        return horario != null ? horario.format(FORMATO_HH_MM) : null;
+    }
+
+    static AlexaResumoDiaDto.JanelaLivre calcularMaiorJanelaLivre(List<Consulta> consultasRestantes) {
+        if (consultasRestantes == null || consultasRestantes.size() < 2) {
+            return null;
+        }
+
+        AlexaResumoDiaDto.JanelaLivre maiorJanela = null;
+        for (int i = 0; i < consultasRestantes.size() - 1; i++) {
+            LocalTime fimAtual = consultasRestantes.get(i).getHorarioFim();
+            LocalTime inicioProxima = consultasRestantes.get(i + 1).getHorarioInicio();
+            if (fimAtual == null || inicioProxima == null || !inicioProxima.isAfter(fimAtual)) {
+                continue;
+            }
+
+            long duracaoMinutos = Duration.between(fimAtual, inicioProxima).toMinutes();
+            if (duracaoMinutos >= JANELA_LIVRE_MINIMA_MINUTOS
+                    && (maiorJanela == null || duracaoMinutos > maiorJanela.duracaoMinutos())) {
+                maiorJanela = new AlexaResumoDiaDto.JanelaLivre(
+                        fimAtual.format(FORMATO_HH_MM),
+                        inicioProxima.format(FORMATO_HH_MM),
+                        duracaoMinutos
+                );
+            }
+        }
+
+        return maiorJanela;
     }
 
     public AlexaAnamneseAlertaDto obterAlertaAnamneseProxima(String alexaUserId, Long idUsuarioAutenticado) {

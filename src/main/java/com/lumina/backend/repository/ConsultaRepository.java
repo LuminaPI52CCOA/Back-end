@@ -44,6 +44,19 @@ public interface ConsultaRepository extends JpaRepository<Consulta, Long> {
     );
 
     @Query("""
+        SELECT c FROM Consulta c
+        LEFT JOIN FETCH c.cliente
+        LEFT JOIN FETCH c.especialidade
+        WHERE c.usuario.idUsuario = :idUsuario
+          AND c.data = :data
+        ORDER BY c.horarioInicio ASC
+    """)
+    List<Consulta> findTodasConsultasDoDiaComDetalhes(
+            @Param("idUsuario") Long idUsuario,
+            @Param("data") LocalDate data
+    );
+
+    @Query("""
         SELECT c FROM Consulta c 
         WHERE c.data = :data 
           AND c.horarioInicio >= :horarioInicio 
