@@ -2,6 +2,7 @@ package com.lumina.backend.configure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lumina.backend.model.Cliente;
+import com.lumina.backend.model.Consulta;
 import com.lumina.backend.model.Convenio;
 import com.lumina.backend.model.Especialidade;
 import com.lumina.backend.model.Perfil;
@@ -17,13 +18,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -104,6 +109,28 @@ class DatabaseSeederTest {
         verify(usuarioRepository, times(12)).save(argThat(u -> Boolean.FALSE.equals(u.getPrimeiroAcesso())));
         verify(clienteRepository, times(174)).save(any(Cliente.class));
         verify(clienteConvenioRepository, times(174)).save(any());
-        verify(consultaRepository, times(1)).saveAll(any());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Consulta>> captor = ArgumentCaptor.forClass(List.class);
+        verify(consultaRepository, times(1)).saveAll(captor.capture());
+
+        List<Consulta> consultasSalvas = captor.getValue();
+        assertFalse(consultasSalvas.isEmpty());
+        assertTrue(consultasSalvas.size() <= 700,
+                "Massa de consultas demo deve ser enxuta para boa visualização na agenda");
+
+        Map<LocalDate, List<Consulta>> porDia = consultasSalvas.stream()
+                .collect(Collectors.groupingBy(Consulta::getData));
+        for (Map.Entry<LocalDate, List<Consulta>> entry : porDia.entrySet()) {
+            List<Consulta> doDia = entry.getValue();
+            assertTrue(doDia.size() <= 4,
+                    "Cada dia deve ter no máximo 4 consultas demo, encontrado " + doDia.size() + " em " + entry.getKey());
+            long horariosUnicos = doDia.stream()
+                    .map(Consulta::getHorarioInicio)
+                    .distinct()
+                    .count();
+            assertEquals(doDia.size(), horariosUnicos,
+                    "Não deve haver consultas simultâneas no mesmo horário em " + entry.getKey());
+        }
     }
 }
