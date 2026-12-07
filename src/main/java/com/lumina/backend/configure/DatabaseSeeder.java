@@ -48,14 +48,28 @@ public class DatabaseSeeder implements CommandLineRunner {
     private static final String CLIENTES_DEMO_RESOURCE = "seed/clientes-demo.json";
 
     private static final LocalTime[] HORARIOS_INICIO = {
-            LocalTime.of(8, 0),
-            LocalTime.of(9, 0),
+            LocalTime.of(8, 30),
             LocalTime.of(10, 0),
-            LocalTime.of(11, 0),
-            LocalTime.of(13, 30),
-            LocalTime.of(14, 30),
+            LocalTime.of(11, 30),
+            LocalTime.of(14, 0),
             LocalTime.of(15, 30),
-            LocalTime.of(16, 30)
+            LocalTime.of(17, 0)
+    };
+
+    private static final int[][] PADROES_2_SLOTS_SEMANA = {
+            {0, 3}, {1, 4}, {2, 5}
+    };
+
+    private static final int[][] PADROES_2_SLOTS_SABADO = {
+            {0, 1}, {0, 2}, {1, 2}
+    };
+
+    private static final int[][] PADROES_3_SLOTS = {
+            {0, 2, 4}, {1, 3, 5}, {0, 3, 5}
+    };
+
+    private static final int[][] PADROES_4_SLOTS = {
+            {0, 1, 3, 4}, {0, 2, 3, 5}, {1, 2, 4, 5}
     };
 
     private static final String[] OBSERVACOES_PADRAO = {
@@ -237,25 +251,36 @@ public class DatabaseSeeder implements CommandLineRunner {
                 continue;
             }
 
-            // Crescimento progressivo ao longo dos meses para refletir evolução real no dashboard
-            int dentistasNoDia = diasAtras > 120 ? 1 : (diasAtras > 45 ? 2 : 3);
-            int slotsPorDentista = data.getDayOfWeek() == DayOfWeek.SATURDAY
-                    ? 5
-                    : (diasAtras > 60 ? 6 : 7);
+            // Crescimento progressivo ao longo dos meses sem sobreposição de horários na agenda
+            int[] slotsDoDia = selecionarSlotsDoDia(data.getDayOfWeek(), diasAtras);
+            Usuario dentistaManha = dentistas.get(diasAtras % dentistas.size());
+            Usuario dentistaTarde = dentistas.get((diasAtras + 1) % dentistas.size());
 
-            for (int d = 0; d < Math.min(dentistasNoDia, dentistas.size()); d++) {
-                Usuario dentista = dentistas.get((diasAtras + d) % dentistas.size());
-                for (int s = 0; s < Math.min(slotsPorDentista, HORARIOS_INICIO.length); s++) {
-                    Cliente cliente = clientes.get(indiceCliente % clientes.size());
-                    indiceCliente++;
-                    Especialidade esp = especialidades.get((diasAtras + s + d) % especialidades.size());
-                    novasConsultas.add(criarConsultaDemo(data, dentista, cliente, esp, diasAtras, d, s));
-                }
+            for (int i = 0; i < slotsDoDia.length; i++) {
+                int slot = slotsDoDia[i];
+                Usuario dentista = slot < 3 ? dentistaManha : dentistaTarde;
+                Cliente cliente = clientes.get(indiceCliente % clientes.size());
+                indiceCliente++;
+                Especialidade esp = especialidades.get((diasAtras + slot + i) % especialidades.size());
+                novasConsultas.add(criarConsultaDemo(data, dentista, cliente, esp, diasAtras, i, slot));
             }
         }
 
         consultaRepository.saveAll(novasConsultas);
         log.info("DatabaseSeeder: {} consultas históricas inseridas para o dashboard.", novasConsultas.size());
+    }
+
+    private int[] selecionarSlotsDoDia(DayOfWeek diaSemana, int diasAtras) {
+        if (diaSemana == DayOfWeek.SATURDAY) {
+            return PADROES_2_SLOTS_SABADO[diasAtras % PADROES_2_SLOTS_SABADO.length];
+        }
+        if (diasAtras > 120) {
+            return PADROES_2_SLOTS_SEMANA[diasAtras % PADROES_2_SLOTS_SEMANA.length];
+        }
+        if (diasAtras > 45 || diasAtras % 2 == 0) {
+            return PADROES_3_SLOTS[diasAtras % PADROES_3_SLOTS.length];
+        }
+        return PADROES_4_SLOTS[diasAtras % PADROES_4_SLOTS.length];
     }
 
     private Consulta criarConsultaDemo(LocalDate data, Usuario dentista, Cliente cliente,
