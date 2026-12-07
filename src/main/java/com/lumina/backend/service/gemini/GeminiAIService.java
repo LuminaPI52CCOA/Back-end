@@ -25,8 +25,8 @@ import java.util.Map;
 public class GeminiAIService {
 
     private static final List<String> MODELOS_CANDIDATOS = List.of(
-            "gemini-2.5-flash",
-            "gemini-3.5-flash"
+            "gemini-3.5-flash",
+            "gemini-3.5-flash-lite"
     );
     private static final String GEMINI_BASE_URL =
             "https://generativelanguage.googleapis.com/v1beta/models/";
